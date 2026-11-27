@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { ZipArchive } from 'archiver';
 import { getBackupTelegramConfig } from './backup-telegram';
 
@@ -65,7 +66,47 @@ function getSiteSlug(): string {
 }
 
 // Create FULL backup zip - identical to manual backup from /admin/backups
+// Live SQLite databases must never be read as plain files from inside the site
+// process. Closing ANY descriptor on a database file drops every POSIX lock the
+// process holds on it, so the next sqlite3 user (the 03:30 snapshot cron, a
+// script) believes the database is idle and deletes its -wal/-shm while the site
+// still has them open. The site then writes into deleted files that nobody else
+// can see, and loses them on restart (incident 2026-11-27: the 02:00 backup zipped
+// cms.db directly). So every *.db goes into the archive as a copy made through
+// SQLite's own backup API, and the live files are skipped.
+type DbSnapshot = { dir: string; files: string[] };
+async function snapshotDatabases(dataDir: string): Promise<DbSnapshot> {
+  const Database = require('better-sqlite3');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rhc-backup-db-'));
+  const files: string[] = [];
+  for (const name of fs.readdirSync(dataDir)) {
+    if (!name.endsWith('.db')) continue;
+    const db = new Database(path.join(dataDir, name), { readonly: true, fileMustExist: true });
+    try {
+      await db.backup(path.join(dir, name));
+      files.push(name);
+    } finally {
+      db.close();
+    }
+  }
+  return { dir, files };
+}
+
 async function createBackupZip(targetPath: string): Promise<boolean> {
+  let snap: DbSnapshot | null = null;
+  try {
+    snap = await snapshotDatabases(path.join((process.env.SHARED_ROOT || process.cwd()), 'cms-data'));
+    return await createBackupZipFrom(targetPath, snap);
+  } catch (error) {
+    // Never fall back to zipping the live files: that is what caused the incident.
+    console.error('[BACKUP] Could not snapshot the databases; backup aborted:', error);
+    return false;
+  } finally {
+    if (snap) fs.rmSync(snap.dir, { recursive: true, force: true });
+  }
+}
+
+async function createBackupZipFrom(targetPath: string, dbSnap: DbSnapshot): Promise<boolean> {
   // CRITICAL: Checkpoint SQLite WAL before backup
   try {
     const Database = require('better-sqlite3');
@@ -108,11 +149,13 @@ async function createBackupZip(targetPath: string): Promise<boolean> {
         if (archivePath === 'cms-data') {
           // Special handling: exclude backups folder and SQLite temp files
           archive.directory(dir, archivePath, (entry: any) => {
-            if (entry.name.includes('backups') || entry.name.endsWith('.db-shm') || entry.name.endsWith('.db-wal')) {
+            // Live SQLite files are added below as backup-API snapshots, never read directly.
+            if (entry.name.includes('backups') || /\.db(-shm|-wal|-journal)?$/.test(entry.name)) {
               return false;
             }
             return entry;
           });
+          for (const f of dbSnap.files) archive.file(path.join(dbSnap.dir, f), { name: `${archivePath}/${f}` });
         } else {
           archive.directory(dir, archivePath);
         }
