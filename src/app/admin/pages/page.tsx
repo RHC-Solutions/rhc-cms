@@ -143,6 +143,21 @@ export default function CMSPagesEditor() {
     fetchPages();
   }, [fetchPages]);
 
+  // Deep link from admin search: /admin/pages?edit=<id> opens that page's editor.
+  const [deepLinked, setDeepLinked] = useState(false);
+  useEffect(() => {
+    if (deepLinked || !pages.length) return;
+    const id = new URLSearchParams(window.location.search).get('edit');
+    if (!id) return;
+    const page = pages.find((p) => String(p.id) === id);
+    setDeepLinked(true);
+    if (page) {
+      setEditingPage(JSON.parse(JSON.stringify(page)));
+      setShowEditor(true);
+      setSelectedBlockId(null);
+    }
+  }, [pages, deepLinked]);
+
   const handleEdit = useCallback((page: CMSPage) => {
     setEditingPage(JSON.parse(JSON.stringify(page))); // Deep clone
     setShowEditor(true);

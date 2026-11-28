@@ -71,6 +71,12 @@ export const ADMIN_SEARCH_INDEX: AdminSearchItem[] = [
   // ---- Marketing ----------------------------------------------------------
   { id: 'seo', title: 'SEO Settings', description: 'Meta defaults, verification codes, GTM, Ahrefs, IPinfo', href: '/admin/seo', roles: ADMIN_EDITOR,
     keywords: ['seo', 'meta', 'sitemap', 'robots', 'google tag manager', 'gtm', 'ahrefs', 'ipinfo', 'verification', 'search console', 'bing', 'indexnow', 'schema'] },
+  { id: 'search-console', title: 'Search Console', description: 'Index coverage, sitemap and page inspection links', href: '/admin/search-console', section: 'SEO', roles: ADMIN_ONLY,
+    keywords: ['search console', 'gsc', 'google', 'index', 'indexing', 'coverage', 'sitemap', 'inspection', 'crawl'] },
+  { id: 'ai-visibility', title: 'AI Visibility', description: 'Is RHC named by ChatGPT, Gemini, Claude and Perplexity', href: '/admin/ai-visibility', section: 'SEO', roles: ADMIN_ONLY,
+    keywords: ['ai visibility', 'chatgpt', 'gemini', 'claude', 'perplexity', 'llm', 'answer engine', 'aeo', 'geo', 'citations', 'competitors'] },
+  { id: 'security-checks', title: 'Security Checks', description: 'Every website security check, report links, PDF/HTML downloads', href: '/admin/security-checks', roles: ADMIN_ONLY,
+    keywords: ['security check', 'web check', 'webcheck', 'scan', 'report', 'grade', 'leads', 'pdf', 'cloudflare fix'] },
   { id: 'buffer', title: 'Social Autopilot', description: 'AI-generated social posts published via Buffer', href: '/admin/buffer', roles: ADMIN_ONLY,
     keywords: ['social autopilot', 'buffer', 'posts', 'scheduling', 'ai', 'linkedin', 'facebook', 'publish', 'approval', 'campaign'] },
 
@@ -89,6 +95,8 @@ export const ADMIN_SEARCH_INDEX: AdminSearchItem[] = [
     keywords: ['cloudflare', 'setup', 'connect', 'api token', 'zone id', 'account id', 'turnstile'] },
   { id: 'cookies', title: 'Cookie Settings', description: 'Cookie consent banner and tracking categories', href: '/admin/cookies', roles: ADMIN_EDITOR,
     keywords: ['cookies', 'consent', 'privacy', 'gdpr', 'tracking', 'banner'] },
+  { id: 'updates', title: 'Updates & Rollbacks', description: 'Update from GitHub or roll back to an earlier version', href: '/admin/updates', roles: ADMIN_ONLY,
+    keywords: ['updates', 'update', 'rollback', 'roll back', 'deploy', 'version', 'github', 'commit', 'release'] },
   { id: 'backups', title: 'Backups', description: 'Database and content backups, restore points', href: '/admin/backups', roles: ADMIN_ONLY,
     keywords: ['backups', 'restore', 'database', 'recovery', 'snapshot', 'download', 'cms.db'] },
   { id: 'automation', title: 'Automation', description: 'Scheduled audits, dependency updates and auto-fixes', href: '/admin/automation', roles: ADMIN_ONLY,

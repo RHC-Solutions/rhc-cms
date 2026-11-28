@@ -1,11 +1,18 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+// Ctrl+K search over the whole admin. Two sources, shown together:
+//  - admin pages and settings (ADMIN_SEARCH_INDEX, matched instantly here);
+//  - the data behind them (pages and posts with full text, form submissions,
+//    leads, security checks, jobs, applications, media, integrations, users)
+//    from GET /api/admin/search on the host. If the host has no such route the
+//    box still searches the admin pages.
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { FaSearch, FaTimes } from 'react-icons/fa';
+import { FaSearch, FaTimes, FaSpinner, FaExternalLinkAlt } from 'react-icons/fa';
 import { useSession } from 'next-auth/react';
-import { searchAdmin, type AdminSearchItem } from '@adminpanel/lib/admin-search';
-import { motion, AnimatePresence } from 'framer-motion';
+import { searchAdmin } from '@adminpanel/lib/admin-search';
+
+interface Hit { type: string; title: string; subtitle?: string; snippet?: string; href: string; external?: boolean }
 
 export default function AdminSearch() {
   const router = useRouter();
@@ -13,86 +20,97 @@ export default function AdminSearch() {
   const role = (session?.user as any)?.role as string | undefined;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<AdminSearchItem[]>([]);
+  const [remote, setRemote] = useState<Hit[]>([]);
+  const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  // Shown in the trigger; set after mount so server and client markup agree.
   const [shortcut, setShortcut] = useState('Ctrl K');
   useEffect(() => {
     if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) setShortcut('⌘K');
   }, []);
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  // Keyboard shortcut: Ctrl+K or Cmd+K
+  const close = useCallback(() => { setIsOpen(false); setQuery(''); setRemote([]); }, []);
+
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsOpen((prev) => !prev);
         setQuery('');
         setSelectedIndex(0);
       }
-      if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-        setQuery('');
-      }
+      if (e.key === 'Escape' && isOpen) close();
     };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, close]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+  useEffect(() => {
+    if (isOpen) inputRef.current?.focus();
   }, [isOpen]);
 
-  // Focus input when opened
+  // Admin pages: instant, filtered by role.
+  const pages: Hit[] = useMemo(
+    () => (query.trim() ? searchAdmin(query, role).map((i) => ({ type: 'Admin page', title: i.section ? `${i.section} › ${i.title}` : i.title, subtitle: i.description, href: i.href })) : []),
+    [query, role],
+  );
+
+  // Data: debounced server search; stale answers are dropped.
   useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, [isOpen]);
+    const q = query.trim();
+    if (q.length < 2) { setRemote([]); setLoading(false); return; }
+    const ctl = new AbortController();
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/admin/search?q=${encodeURIComponent(q)}`, { credentials: 'include', cache: 'no-store', signal: ctl.signal });
+        const j = res.ok ? await res.json() : { hits: [] };
+        setRemote(Array.isArray(j.hits) ? j.hits : []);
+      } catch {
+        if (!ctl.signal.aborted) setRemote([]);
+      } finally {
+        if (!ctl.signal.aborted) setLoading(false);
+      }
+    }, 180);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [query]);
 
-  // Handle search. Results are filtered by the signed-in role so search never
-  // offers a page the user would be redirected or 403'd out of.
+  const results = useMemo(() => [...pages, ...remote], [pages, remote]);
+  useEffect(() => setSelectedIndex(0), [query]);
   useEffect(() => {
-    setResults(query.trim() ? searchAdmin(query, role) : []);
-    setSelectedIndex(0);
-  }, [query, role]);
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${selectedIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex]);
 
-  // Handle keyboard navigation
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (results.length === 0) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + results.length) % results.length);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSelect(results[selectedIndex]);
-    }
-  }, [results, selectedIndex]);
+  const open = useCallback((h: Hit) => {
+    if (h.external) window.open(h.href, '_blank', 'noopener');
+    else if (h.href.includes('?')) window.location.assign(h.href); // e.g. /admin/pages?edit=… must re-run the page's deep link
+    else router.push(h.href);
+    close();
+  }, [router, close]);
 
-  const handleSelect = (item: AdminSearchItem) => {
-    router.push(item.href);
-    setIsOpen(false);
-    setQuery('');
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!results.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex((i) => (i + 1) % results.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex((i) => (i - 1 + results.length) % results.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); open(results[selectedIndex]); }
   };
+
+  // Group headings in result order.
+  let lastType = '';
 
   return (
     <>
-      {/* Search Button in Top Bar */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label={`Search admin (${shortcut})`}
-        className="hidden sm:flex items-center gap-2 h-9 pl-3 pr-2 rounded-lg border border-dark-border bg-dark-card
-                 text-sm text-text-muted hover:text-text-primary hover:border-[var(--adm-border-ctl)] transition-colors"
+        className="hidden sm:flex items-center gap-2 h-9 pl-3 pr-2 rounded-lg border border-dark-border bg-dark-card text-sm text-text-muted hover:text-text-primary hover:border-[var(--adm-border-ctl)] transition-colors"
       >
         <FaSearch className="text-xs" aria-hidden="true" />
         <span className="hidden md:inline pr-6">Search…</span>
         <kbd className="hidden md:inline text-xs px-1.5 py-0.5 rounded border border-dark-border text-text-muted font-sans">{shortcut}</kbd>
       </button>
-
-      {/* Mobile Search Button */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
@@ -102,116 +120,76 @@ export default function AdminSearch() {
         <FaSearch aria-hidden="true" />
       </button>
 
-      {/* Search Modal */}
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/50 z-40"
-            />
+      {isOpen && (
+        <>
+          <div onClick={close} className="fixed inset-0 bg-black/50 z-40" aria-hidden="true" />
+          <div role="dialog" aria-modal="true" aria-label="Search admin" className="fixed top-16 left-1/2 -translate-x-1/2 w-full max-w-2xl z-50 px-4">
+            <div className="bg-dark-card border border-dark-border rounded-xl shadow-2xl overflow-hidden">
+              <div className="flex items-center border-b border-dark-border px-4 py-3">
+                {loading ? <FaSpinner className="text-text-muted mr-3 animate-spin" aria-hidden="true" /> : <FaSearch className="text-text-muted mr-3" aria-hidden="true" />}
+                <input
+                  aria-label="Search everything in admin"
+                  ref={inputRef}
+                  type="text"
+                  placeholder="Search pages, posts, leads, emails, security checks, jobs, media, settings…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={onKeyDown}
+                  className="flex-1 bg-transparent text-text-primary outline-none placeholder-text-muted"
+                />
+                <button onClick={close} aria-label="Close search" className="grid place-items-center w-7 h-7 rounded-md text-text-muted hover:text-text-primary hover:bg-dark-lighter">
+                  <FaTimes aria-hidden="true" />
+                </button>
+              </div>
 
-            {/* Modal */}
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="fixed top-20 left-1/2 -translate-x-1/2 w-full max-w-2xl z-50 px-4"
-            >
-              <div className="bg-dark-card border border-dark-border rounded-xl shadow-2xl overflow-hidden">
-                {/* Search Input */}
-                <div className="flex items-center border-b border-dark-border px-4 py-3">
-                  <FaSearch className="text-text-muted mr-3" aria-hidden="true" />
-                  <input
-                    aria-label="Search settings, pages and forms"
-                    ref={inputRef}
-                    type="text"
-                    placeholder="Search settings, pages, forms... (Ctrl+K)"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    className="flex-1 bg-transparent text-text-primary outline-none placeholder-text-muted"
-                  />
-                  <button
-                    onClick={() => {
-                      setIsOpen(false);
-                      setQuery('');
-                    }}
-                    aria-label="Close search"
-                    className="grid place-items-center w-7 h-7 rounded-md text-text-muted hover:text-text-primary hover:bg-dark-lighter"
-                  >
-                    <FaTimes aria-hidden="true" />
-                  </button>
-                </div>
-
-                {/* Results */}
-                <div ref={resultsRef} className="max-h-96 overflow-y-auto">
-                  {results.length > 0 ? (
-                    <div className="divide-y divide-dark-border">
-                      {results.map((item, index) => (
-                        <motion.button
-                          key={item.id}
-                          onClick={() => handleSelect(item)}
-                          onMouseEnter={() => setSelectedIndex(index)}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          className={`w-full text-left px-4 py-3 transition-colors ${
-                            selectedIndex === index
-                              ? 'bg-cyber-green/20 border-l-2 border-cyber-green'
-                              : 'hover:bg-dark-lighter'
-                          }`}
+              <div ref={listRef} className="max-h-[60vh] overflow-y-auto" role="listbox" aria-label="Results">
+                {results.length > 0 ? (
+                  results.map((h, i) => {
+                    const head = h.type !== lastType ? h.type : '';
+                    lastType = h.type;
+                    return (
+                      <div key={`${h.type}-${h.href}-${i}`}>
+                        {head && <div className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">{head}</div>}
+                        <button
+                          type="button"
+                          data-i={i}
+                          role="option"
+                          aria-selected={selectedIndex === i}
+                          onClick={() => open(h)}
+                          onMouseEnter={() => setSelectedIndex(i)}
+                          className={`w-full text-left px-4 py-2.5 border-l-2 transition-colors ${selectedIndex === i ? 'bg-cyber-green/15 border-cyber-green' : 'border-transparent hover:bg-dark-lighter'}`}
                         >
-                          <div className="flex items-start justify-between">
-                            <div className="flex-1 min-w-0">
-                              <p className="font-semibold text-text-primary">
-                                {item.section && (
-                                  <span className="text-text-muted font-normal">{item.section} › </span>
-                                )}
-                                {item.title}
-                              </p>
-                              <p className="text-sm text-text-muted">{item.description}</p>
-                            </div>
-                            <span className="text-xs text-text-muted ml-2 whitespace-nowrap">
-                              {item.href}
-                            </span>
-                          </div>
-                        </motion.button>
-                      ))}
-                    </div>
-                  ) : query ? (
-                    <div className="px-4 py-8 text-center text-text-muted">
-                      <p>No results found for "{query}"</p>
-                    </div>
-                  ) : (
-                    <div className="px-4 py-8 text-center text-text-muted">
-                      <p>Start typing to search...</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Footer */}
-                {results.length > 0 && (
-                  <div className="border-t border-dark-border bg-dark-lighter px-4 py-2 text-xs text-text-muted flex items-center justify-between">
-                    <span>
-                      <kbd className="px-2 py-1 rounded bg-dark-border text-text-muted mr-2">↑↓</kbd>
-                      Navigate
-                      <kbd className="px-2 py-1 rounded bg-dark-border text-text-muted ml-2 mr-2">Enter</kbd>
-                      Select
-                      <kbd className="px-2 py-1 rounded bg-dark-border text-text-muted ml-2">Esc</kbd>
-                      Close
-                    </span>
+                          <p className="font-medium text-text-primary flex items-center gap-2 min-w-0">
+                            <span className="truncate">{h.title}</span>
+                            {h.external && <FaExternalLinkAlt className="text-[10px] text-text-muted shrink-0" aria-hidden="true" />}
+                          </p>
+                          {h.subtitle && <p className="text-sm text-text-muted truncate">{h.subtitle}</p>}
+                          {h.snippet && <p className="text-xs text-text-secondary mt-0.5 line-clamp-2">{h.snippet}</p>}
+                        </button>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="px-4 py-8 text-center text-text-muted">
+                    {query.trim() ? (loading ? 'Searching…' : `No results for "${query}"`) : 'Type to search everything in the admin: pages and posts (full text), form entries, leads, security checks, jobs, applications, media, integrations and users.'}
                   </div>
                 )}
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+
+              {results.length > 0 && (
+                <div className="border-t border-dark-border bg-dark-lighter px-4 py-2 text-xs text-text-muted flex items-center justify-between">
+                  <span>
+                    <kbd className="px-2 py-1 rounded bg-dark-border mr-2">↑↓</kbd>Navigate
+                    <kbd className="px-2 py-1 rounded bg-dark-border ml-2 mr-2">Enter</kbd>Open
+                    <kbd className="px-2 py-1 rounded bg-dark-border ml-2 mr-2">Esc</kbd>Close
+                  </span>
+                  <span>{results.length} result{results.length === 1 ? '' : 's'}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
