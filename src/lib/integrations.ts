@@ -136,11 +136,13 @@ export const INTEGRATIONS: Integration[] = [
   },
   {
     id: 'hubspot',
-    name: 'HubSpot CRM',
+    name: 'HubSpot (CRM + tracking code)',
     description: 'Sends website leads to HubSpot as contacts (Lifecycle Stage "Lead", Lead Status "New") with a note holding each submission. In HubSpot, create a private app under Settings → Integrations → Private Apps with the crm.objects.contacts.read and crm.objects.contacts.write scopes, then paste its access token here.',
     dashboardLink: 'https://developers.hubspot.com/docs/guides/apps/private-apps/overview',
     fields: [
       { envVar: 'HUBSPOT_ACCESS_TOKEN', label: 'Private app access token', type: 'secret', example: 'pat-eu1-…', description: 'Leave empty to keep the sync off. Leads are saved on the site either way.' },
+      { envVar: 'HUBSPOT_PORTAL_ID', label: 'Tracking code: portal (Hub) ID', type: 'text', example: '148773636', description: 'Adds the HubSpot tracking code (the "HubSpot Embed Code") to the public site: page views, forms and chat in your portal. It loads only for visitors who accept Marketing cookies, never on /admin. Leave empty to turn it off. Turn HubSpot\'s own cookie banner off in HubSpot, or visitors see two banners.' },
+      { envVar: 'HUBSPOT_REGION', label: 'Tracking code: data region', type: 'text', example: 'eu1', description: 'eu1 for EU portals (script js-eu1.hs-scripts.com), na1 for US portals. Shown in the embed code HubSpot gives you.' },
     ],
   },
   {
