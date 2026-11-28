@@ -12,6 +12,7 @@ import {
   FaPlug, FaBullhorn, FaRobot, FaSyncAlt, FaGoogle, FaExternalLinkAlt, FaAngleDoubleLeft,
   FaAngleDoubleRight,
   FaDesktop,
+  FaGithub,
 } from 'react-icons/fa';
 
 type Role = 'admin' | 'editor' | 'jobs_manager';
@@ -98,6 +99,7 @@ const NAVIGATION: NavSection[] = [
     label: 'Operations',
     items: [
       { name: 'Backups', href: '/admin/backups', icon: FaDatabase, roles: A },
+      { name: 'Updates', href: '/admin/updates', icon: FaGithub, roles: A },
       { name: 'Automation', href: '/admin/automation', icon: FaRobot, roles: A },
       { name: 'OODA', href: '/admin/ooda', icon: FaSyncAlt, roles: A },
       { name: 'Security (Aikido)', href: '/admin/aikido', icon: FaShieldAlt, roles: A },
