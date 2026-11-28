@@ -8,6 +8,7 @@ import {
   FaShieldAlt,
   FaBolt,
   FaKey,
+  FaRobot,
   FaGlobe,
   FaLaptopCode,
   FaChartBar,
@@ -64,7 +65,7 @@ const COLUMN_ICONS: IconType[] = [FaClipboardList, FaLightbulb, FaBolt, FaBullse
 // the editor preview shows the SAME card icons visitors see — derived from the card
 // title (or an explicit named icon), NOT the raw stored emoji. Keep NAMED/RULES in sync
 // with that file.
-const ICON_NAMED: Record<string, IconType> = {
+export const ICON_NAMED: Record<string, IconType> = {
   cloud: FaCloud, security: FaShieldAlt, ciso: FaUserShield, cio: FaUserTie,
   server: FaServer, team: FaUsers, code: FaLaptopCode, consulting: FaDraftingCompass,
   network: FaNetworkWired, operations: FaCogs, migration: FaExchangeAlt, cost: FaMoneyBillWave,
@@ -74,6 +75,7 @@ const ICON_NAMED: Record<string, IconType> = {
   lock: FaLock, bolt: FaBolt, chart: FaChartBar, target: FaBullseye, finance: FaUniversity,
   health: FaHeartbeat, aerospace: FaPlane, gaming: FaDice, telecom: FaBroadcastTower,
   briefcase: FaBriefcase, calendar: FaCalendarCheck, email: FaEnvelope, check: FaCheckCircle,
+  ai: FaRobot, robot: FaRobot, agent: FaRobot, credential: FaKey, key: FaKey,
 };
 const ICON_RULES: { test: RegExp; icon: IconType }[] = [
   { test: /schedule|book a|30.?min|consultation|calendar|strategy call/i, icon: FaCalendarCheck },
@@ -109,7 +111,7 @@ const ICON_RULES: { test: RegExp; icon: IconType }[] = [
   { test: /telecom|voip|broadcast|carrier/i, icon: FaBroadcastTower },
 ];
 const ICON_FALLBACK: IconType[] = [FaLock, FaShieldAlt, FaBolt, FaCloud, FaChartBar, FaBullseye, FaRocket, FaCog];
-function resolveCardIcon(title: string | undefined, idx = 0, explicit?: string): IconType {
+export function resolveCardIcon(title: string | undefined, idx = 0, explicit?: string): IconType {
   const key = (explicit || '').trim().toLowerCase();
   if (key && ICON_NAMED[key]) return ICON_NAMED[key];
   const t = (title || '').toLowerCase();

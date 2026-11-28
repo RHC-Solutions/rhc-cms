@@ -10,7 +10,7 @@ import {
   FaCamera, FaMap, FaEnvelope, FaRocket, FaComments, FaHandshake, FaInfoCircle, FaBullhorn
 } from 'react-icons/fa';
 import Link from 'next/link';
-import { BlockRenderer } from '@adminpanel/components/cms/BlockRenderer';
+import { BlockRenderer, ICON_NAMED, resolveCardIcon } from '@adminpanel/components/cms/BlockRenderer';
 
 interface ContentBlock {
   id: string;
@@ -54,16 +54,61 @@ function writeProp(props: any, key: string, value: string): Record<string, any> 
   return { ...base, [key]: value };
 }
 
-// Card icon choices. Empty value = auto (the public renderer derives an icon from the
-// card title). Keep this list in sync with NAMED in
-// src/components/redesign/icons.tsx (resolveServiceIcon honours these names).
-const ICON_OPTIONS = [
-  'cloud', 'security', 'ciso', 'cio', 'server', 'team', 'code', 'consulting', 'network',
-  'operations', 'migration', 'cost', 'architecture', 'audit', 'recovery', 'performance',
-  'project', 'learning', 'global', 'balance', 'partnership', 'innovation', 'excellence',
-  'rocket', 'lock', 'bolt', 'chart', 'target', 'finance', 'health', 'aerospace', 'gaming',
-  'telecom', 'briefcase', 'calendar', 'email', 'check',
-];
+// Card icon choices: every name the renderers honour (ICON_NAMED in BlockRenderer,
+// mirrored by NAMED in the site's src/components/redesign/icons.tsx). Empty value =
+// auto (the icon is derived from the card title). Shown as a visual picker.
+const ICON_OPTIONS = Object.keys(ICON_NAMED);
+const ICON_LABELS: Record<string, string> = { ciso: 'vCISO', cio: 'vCIO', ai: 'AI' };
+const iconLabel = (name: string) => ICON_LABELS[name] || name.charAt(0).toUpperCase() + name.slice(1);
+
+function IconPicker({ value, title, index, onChange }: { value: string; title?: string; index: number; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const current = ICON_OPTIONS.includes(value) ? value : '';
+  const Current = resolveCardIcon(title, index, current);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  const tile = (name: string, Icon: ReturnType<typeof resolveCardIcon>, label: string) => (
+    <button
+      key={name || 'auto'}
+      type="button"
+      title={label}
+      onClick={() => { onChange(name); setOpen(false); }}
+      className={`flex flex-col items-center gap-1 rounded border p-2 text-xs transition-colors ${
+        current === name ? 'border-cyber-green bg-cyber-green/10 text-cyber-green' : 'border-dark-border text-text-secondary hover:border-cyber-cyan hover:text-text-primary'
+      }`}
+    >
+      <Icon className="text-xl" aria-hidden="true" />
+      <span className="truncate max-w-full">{label}</span>
+    </button>
+  );
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-3 bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm hover:border-cyber-cyan"
+      >
+        <Current className="text-lg text-cyber-green" aria-hidden="true" />
+        <span>Icon: {current ? iconLabel(current) : 'Auto (from title)'}</span>
+        <span className="ml-auto text-text-muted text-xs">{open ? 'Close' : 'Change'}</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div className="absolute z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-lg border border-dark-border bg-dark-card p-2 shadow-xl grid grid-cols-4 sm:grid-cols-6 gap-2">
+            {tile('', resolveCardIcon(title, index, ''), 'Auto')}
+            {ICON_OPTIONS.map((name) => tile(name, ICON_NAMED[name], iconLabel(name)))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function CMSPagesEditor() {
   const { addToast } = useToast();
@@ -513,19 +558,15 @@ export default function CMSPagesEditor() {
                     placeholder="Card description"
                     className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm min-h-15 resize-none"
                   />
-                  <select
-                    value={ICON_OPTIONS.includes(card.icon) ? card.icon : ''}
-                    onChange={(e) => {
-                      const next = cards.map((c: any, i: number) => i === idx ? { ...c, icon: e.target.value } : c);
+                  <IconPicker
+                    value={card.icon || ''}
+                    title={typeof card.title === 'string' ? card.title : ''}
+                    index={idx}
+                    onChange={(icon) => {
+                      const next = cards.map((c: any, i: number) => i === idx ? { ...c, icon } : c);
                       updateCards(next);
                     }}
-                    className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
-                  >
-                    <option value="">Icon: Auto (from title)</option>
-                    {ICON_OPTIONS.map((name) => (
-                      <option key={name} value={name}>{`Icon: ${name}`}</option>
-                    ))}
-                  </select>
+                  />
                   <input
                     type="text"
                     value={card.link?.url ?? card.url ?? ''}
@@ -1144,16 +1185,16 @@ export default function CMSPagesEditor() {
       {/* WYSIWYG Editor Modal */}
       <AnimatePresence>
         {showEditor && editingPage && (
-          <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="fixed inset-0 bg-dark z-50 flex">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-dark border-2 border-cyber-green rounded-xl w-full max-w-7xl my-8"
+              className="bg-dark w-full h-full flex flex-col"
             >
               {/* Editor Header */}
-              <div className="border-b border-cyber-green/30 p-6">
-                <div className="flex justify-between items-start mb-4">
+              <div className="border-b border-cyber-green/30 px-6 py-4 shrink-0">
+                <div className="flex justify-between items-start">
                   <div className="flex-1 space-y-3">
                     <input
                       type="text"
@@ -1221,10 +1262,10 @@ export default function CMSPagesEditor() {
               </div>
 
               {/* Editor Content */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 min-h-150">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 overflow-y-auto lg:overflow-hidden">
                 {/* Editor Panel */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-col min-h-0 gap-4">
+                  <div className="flex items-center justify-between gap-4 shrink-0">
                     <h3 className="text-lg font-bold text-text-primary">Content Blocks</h3>
                     <div className="flex flex-wrap gap-2">
                       <button onClick={() => addBlock('hero')} className="px-2 py-1 bg-dark-card hover:bg-dark-lighter border border-cyber-green rounded text-cyber-green text-xs">
@@ -1282,7 +1323,7 @@ export default function CMSPagesEditor() {
                     </div>
                   </div>
 
-                  <div className="space-y-4 max-h-[calc(100vh-350px)] overflow-y-auto pr-2">
+                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-2">
                     {editingPage.blocks.map((block, index) => (
                       <div
                         key={block.id}
@@ -1377,7 +1418,7 @@ export default function CMSPagesEditor() {
                 </div>
 
                 {/* Live Preview Panel */}
-                <div className="bg-dark-card rounded-lg p-8 border border-dark-border overflow-y-auto max-h-[calc(100vh-350px)]">
+                <div className="bg-dark-card rounded-lg p-8 border border-dark-border overflow-y-auto min-h-0">
                   <div className="flex items-center justify-between mb-6 pb-4 border-b border-dark-border">
                     <h3 className="text-lg font-bold text-text-primary">Live Preview</h3>
                     <FaEye className="text-cyber-cyan" aria-hidden="true" />
