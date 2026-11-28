@@ -76,6 +76,7 @@ const NAVIGATION: NavSection[] = [
         ],
       },
       { name: 'Social Autopilot', href: '/admin/buffer', icon: FaBullhorn, roles: A },
+      { name: 'Security Checks', href: '/admin/security-checks', icon: FaShieldAlt, roles: A },
     ],
   },
   {
