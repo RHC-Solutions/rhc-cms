@@ -137,6 +137,54 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
+    id: 'hubspot',
+    name: 'HubSpot (CRM + tracking code)',
+    description: 'Sends website leads to HubSpot as contacts (Lifecycle Stage "Lead", Lead Status "New") with a note holding each submission. In HubSpot, create a private app under Settings → Integrations → Private Apps with the crm.objects.contacts.read and crm.objects.contacts.write scopes, then paste its access token here.',
+    dashboardLink: 'https://developers.hubspot.com/docs/guides/apps/private-apps/overview',
+    fields: [
+      { envVar: 'HUBSPOT_ACCESS_TOKEN', label: 'Private app access token', type: 'secret', example: 'pat-eu1-…', description: 'Leave empty to keep the sync off. Leads are saved on the site either way.' },
+      { envVar: 'HUBSPOT_PORTAL_ID', label: 'Tracking code: portal (Hub) ID', type: 'text', example: '148773636', description: 'Adds the HubSpot tracking code (the "HubSpot Embed Code") to the public site: page views, forms and chat in your portal. It loads only for visitors who accept Marketing cookies, never on /admin. Leave empty to turn it off. Turn HubSpot\'s own cookie banner off in HubSpot, or visitors see two banners.' },
+      { envVar: 'HUBSPOT_REGION', label: 'Tracking code: data region', type: 'text', example: 'eu1', description: 'eu1 for EU portals (script js-eu1.hs-scripts.com), na1 for US portals. Shown in the embed code HubSpot gives you.' },
+    ],
+  },
+  {
+    id: 'buffer-social',
+    name: 'Social Autopilot (Buffer + AI)',
+    description:
+      'Powers /admin/buffer: AI-written social posts with illustrations, published to your Buffer channels after an email approval. Create the Buffer key at publish.buffer.com/settings/api → Personal Access → + New Key, with the postsWrite, postsRead and accountRead permissions and a 1-year expiry (renew it before it expires). Text can come from any provider below; illustrations from OpenAI or Gemini. Use Test to check the key and see your channels.',
+    dashboardLink: 'https://publish.buffer.com/settings/api',
+    fields: [
+      { envVar: 'BUFFER_ACCESS_TOKEN', label: 'Buffer API key', type: 'secret', group: 'Buffer', description: 'Personal key from publish.buffer.com/settings/api (needs postsWrite, postsRead, accountRead). Sent as a Bearer token to api.buffer.com.' },
+      { envVar: 'ANTHROPIC_API_KEY', label: 'Anthropic (Claude) API key', type: 'secret', group: 'AI model providers', description: 'Writes the post text. console.anthropic.com → API Keys.' },
+      { envVar: 'OPENAI_API_KEY', label: 'OpenAI API key', type: 'secret', group: 'AI model providers', description: 'Text (gpt-*) and illustrations (gpt-image-1). platform.openai.com/api-keys.' },
+      { envVar: 'OPENROUTER_API_KEY', label: 'OpenRouter API key', type: 'secret', group: 'AI model providers', description: 'Text via many models behind one key. openrouter.ai/keys.' },
+      { envVar: 'QWEN_API_KEY', label: 'Qwen (Alibaba DashScope) API key', type: 'secret', group: 'AI model providers', description: 'Text via DashScope OpenAI-compatible mode. bailian.console.alibabacloud.com.' },
+      { envVar: 'GEMINI_API_KEY', label: 'Google Gemini API key', type: 'secret', group: 'AI model providers', description: 'Illustrations (Imagen/Gemini) and text. aistudio.google.com/apikey. Image generation needs a Google project with billing on.' },
+    ],
+  },
+  {
+    id: 'ai-visibility',
+    name: 'AI Visibility',
+    description:
+      'Powers /admin/ai-visibility: a weekly check of how often ChatGPT, Gemini, Claude and Perplexity name RHC Solutions. It uses the OpenAI, Gemini and Anthropic keys under Social Autopilot above, plus the Perplexity key here. Each assistant with a key is checked; the others are skipped.',
+    dashboardLink: 'https://www.perplexity.ai/account/api/keys',
+    fields: [
+      { envVar: 'PERPLEXITY_API_KEY', label: 'Perplexity API key', type: 'secret', description: 'perplexity.ai → Settings → API → Generate key. Billed per request on the Sonar API.' },
+    ],
+  },
+  {
+    id: 'github',
+    name: 'GitHub (updates & rollbacks)',
+    description:
+      'The site\'s code repository. Used by Updates & rollbacks (/admin/updates) to list versions, pull the latest code and push rollbacks. Use a fine-grained token limited to this repository with Contents: Read and write (and Metadata: Read). Without a token, the server\'s own git login is used.',
+    dashboardLink: 'https://github.com/settings/personal-access-tokens/new',
+    fields: [
+      { envVar: 'GITHUB_TOKEN', label: 'Access token', type: 'secret', description: 'github.com → Settings → Developer settings → Fine-grained tokens. Repository access: only the site repository.' },
+      { envVar: 'GITHUB_REPO', label: 'Repository', type: 'text', example: 'RHC-Solutions/rhcsolutions.com_2026', description: 'owner/name. Leave empty to use the server checkout\'s remote.' },
+      { envVar: 'GITHUB_BRANCH', label: 'Branch', type: 'text', example: 'main', description: 'The branch the live site follows. Default: main.' },
+    ],
+  },
+  {
     id: 'stripe',
     name: 'Stripe (payments)',
     description: 'Card payments for the Store and Gift Cards. Add the webhook endpoint /api/store/webhook in your Stripe dashboard and paste its signing secret here. With no keys set, the store runs in demo mode (orders auto-confirm).',
