@@ -67,7 +67,8 @@
     "postcss": "$postcss",
     "uuid": "^14.0.0",
     "undici": "^7.28.0",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
+    "glob@>=9.0.0 <13.0.7": "^13.0.7"
   },
   "peerDependencies": {
     "@types/archiver": ">=8.0.0",
