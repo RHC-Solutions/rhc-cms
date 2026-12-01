@@ -456,6 +456,121 @@ async function testBrevo(): Promise<TestResult> {
   }
 }
 
+async function testHubSpot(): Promise<TestResult> {
+  const token = getSecret('HUBSPOT_ACCESS_TOKEN');
+  if (!token) {
+    return { ok: false, summary: 'Not configured', checks: [fail('Token', 'HUBSPOT_ACCESS_TOKEN not set')] };
+  }
+  try {
+    const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts?limit=1', {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        summary: res.status === 403 ? 'Token is missing the contacts scopes' : 'HubSpot rejected token',
+        checks: [fail('Auth', data?.message || `HTTP ${res.status}`)],
+      };
+    }
+    return {
+      ok: true,
+      summary: 'Connected to HubSpot',
+      checks: [ok('Contacts', 'The token can read contacts')],
+    };
+  } catch (e: any) {
+    return { ok: false, summary: 'HubSpot test failed', checks: [fail('Network', e?.message || 'Failed')] };
+  }
+}
+
+async function testBuffer(): Promise<TestResult> {
+  const token = getSecret('BUFFER_ACCESS_TOKEN');
+  const aiKeys = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'QWEN_API_KEY', 'GEMINI_API_KEY'].filter((k) => getSecret(k));
+  const aiCheck = aiKeys.length
+    ? ok('AI keys', `Set: ${aiKeys.join(', ')}`)
+    : fail('AI keys', 'No AI provider key set: add one so posts can be written');
+  if (!token) {
+    return { ok: false, summary: 'Not configured', checks: [fail('Buffer key', 'BUFFER_ACCESS_TOKEN not set'), aiCheck] };
+  }
+  const gql = async (query: string, variables?: Record<string, unknown>) => {
+    const res = await fetch('https://api.buffer.com', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const data = await res.json().catch(() => ({}));
+    const err = data?.errors?.[0]?.message || (!res.ok ? data?.message || `HTTP ${res.status}` : '');
+    if (err) throw new Error(err);
+    return data.data;
+  };
+  try {
+    const acct = await gql('query { account { email organizations { id name } } }');
+    const org = acct?.account?.organizations?.[0];
+    if (!org) return { ok: false, summary: 'No Buffer organization on this account', checks: [fail('Account', 'No organization found'), aiCheck] };
+    const ch = await gql('query ($input: ChannelsInput!) { channels(input: $input) { name service isDisconnected } }', { input: { organizationId: org.id } });
+    const channels: { name: string; service: string; isDisconnected?: boolean }[] = ch?.channels || [];
+    const down = channels.filter((c) => c.isDisconnected);
+    const checks: Check[] = [
+      ok('Account', `${acct.account.email} — organization "${org.name}"`),
+      channels.length
+        ? ok('Channels', channels.map((c) => `${c.service}: ${c.name}${c.isDisconnected ? ' (disconnected)' : ''}`).join(', '))
+        : fail('Channels', 'No channels connected in Buffer yet'),
+      ...(down.length ? [fail('Reconnect', `Reconnect in Buffer: ${down.map((c) => `${c.service} ${c.name}`).join(', ')}`)] : []),
+      aiCheck,
+    ];
+    return {
+      ok: channels.length > 0 && aiKeys.length > 0,
+      summary: `Connected to Buffer as ${acct.account.email} — ${channels.length} channel(s)${down.length ? `, ${down.length} disconnected` : ''}`,
+      checks,
+    };
+  } catch (e: any) {
+    const msg = e?.message || 'Failed';
+    return {
+      ok: false,
+      summary: /unauthori|forbidden|401|403|permission/i.test(msg) ? 'Buffer rejected the key (check its permissions and expiry)' : 'Buffer test failed',
+      checks: [fail('Buffer', msg), aiCheck],
+    };
+  }
+}
+
+async function testGitHub(): Promise<TestResult> {
+  const token = getSecret('GITHUB_TOKEN');
+  const repo = (getSecret('GITHUB_REPO') || '').trim();
+  const branch = (getSecret('GITHUB_BRANCH') || 'main').trim();
+  if (!token) {
+    return { ok: false, summary: 'Not configured', checks: [fail('Token', 'GITHUB_TOKEN not set (the server\'s own git login is used meanwhile)')] };
+  }
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    return { ok: false, summary: 'Repository not set', checks: [fail('Repository', 'Set Repository as owner/name')] };
+  }
+  const gh = async (url: string) => {
+    const res = await fetch(`https://api.github.com${url}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'rhc-admin' },
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  };
+  try {
+    const { res, data } = await gh(`/repos/${repo}`);
+    if (!res.ok) {
+      return { ok: false, summary: res.status === 404 ? 'Repository not found, or the token has no access to it' : 'GitHub rejected the token', checks: [fail('Repository', data?.message || `HTTP ${res.status}`)] };
+    }
+    const canPush = !!data?.permissions?.push;
+    const b = await gh(`/repos/${repo}/branches/${encodeURIComponent(branch)}`);
+    const checks: Check[] = [
+      ok('Repository', `${data.full_name} (${data.private ? 'private' : 'public'})`),
+      b.res.ok ? ok('Branch', `${branch} at ${String(b.data?.commit?.sha || '').slice(0, 8)}: ${b.data?.commit?.commit?.message?.split('\n')[0] || ''}`) : fail('Branch', `${branch}: ${b.data?.message || `HTTP ${b.res.status}`}`),
+      canPush ? ok('Write access', 'The token can push (needed for rollbacks)') : fail('Write access', 'Read-only: give the token Contents: Read and write'),
+    ];
+    return { ok: b.res.ok && canPush, summary: b.res.ok && canPush ? `Connected to ${data.full_name}` : 'Connected, but see below', checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'GitHub test failed', checks: [fail('Network', e?.message || 'Failed')] };
+  }
+}
+
 const HANDLERS: Record<string, () => Promise<TestResult>> = {
   telegram: testTelegram,
   smtp: testSmtp,
@@ -466,6 +581,9 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   aikido: testAikido,
   pagespeed: testPageSpeed,
   brevo: testBrevo,
+  hubspot: testHubSpot,
+  'buffer-social': testBuffer,
+  github: testGitHub,
 };
 
 export async function POST(request: NextRequest) {

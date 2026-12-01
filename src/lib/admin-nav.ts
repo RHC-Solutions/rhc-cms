@@ -32,7 +32,11 @@ export interface AdminNavEntry {
 
 export const ADMIN_NAV: AdminNavEntry[] = [
   { name: 'Dashboard', href: '/admin/dashboard', iconName: 'FaHome', roles: ['admin', 'editor'], description: 'View dashboard overview', keywords: ['dashboard', 'overview', 'stats', 'home'] },
-  { name: 'Analytics', href: '/admin/analytics', iconName: 'FaChartLine', roles: ['admin', 'editor'], description: 'View site analytics and traffic', keywords: ['analytics', 'stats', 'traffic', 'visitors', 'engagement', 'ga4', 'google analytics'] },
+  { name: 'Analytics', href: '/admin/analytics', iconName: 'FaChartLine', roles: ['admin', 'editor'], description: 'View site analytics and traffic', keywords: ['analytics', 'stats', 'traffic', 'visitors', 'engagement', 'ga4', 'google analytics'],
+    children: [
+      { name: 'Setup', href: '/admin/analytics/setup', iconName: 'FaCog', roles: ['admin', 'editor'], description: 'Connect the GA4 property and service account', keywords: ['analytics', 'setup', 'connect', 'ga4', 'property id', 'service account', 'credentials'] },
+    ],
+  },
   { name: 'Pages', section: 'Content', href: '/admin/pages', iconName: 'FaFileAlt', roles: ['admin', 'editor'], description: 'Manage website pages', keywords: ['pages', 'content', 'create', 'edit', 'delete', 'homepage', 'contact'] },
   { name: 'Landing Pages', section: 'Content', href: '/admin/landing-pages', iconName: 'FaBullhorn', roles: ['admin', 'editor'], description: 'Manage marketing landing pages', keywords: ['landing', 'campaigns', 'marketing', 'lead', 'pages'] },
   { name: 'Demos', section: 'Content', href: '/admin/demos', iconName: 'FaDesktop', roles: ['admin', 'editor'], description: 'Live product demos on synthetic data: landing pages, menu and SEO', keywords: ['demos', 'demo', 'products', 'live demo', 'showcase', 'sandbox', 'engine'] },
@@ -60,11 +64,23 @@ export const ADMIN_NAV: AdminNavEntry[] = [
   { name: 'Theme Settings', section: 'Site', href: '/admin/theme', iconName: 'FaPalette', roles: ['admin', 'editor'], description: 'Customize site theme colors and appearance', keywords: ['theme', 'colors', 'appearance', 'branding', 'logo', 'favicon', 'styling'] },
   { name: 'Languages', section: 'Site', href: '/admin/i18n', iconName: 'FaLanguage', roles: ['admin'], description: 'Locales and machine translation', keywords: ['languages', 'i18n', 'locale', 'translation', 'translate', 'multilingual'] },
   { name: 'Users', section: 'Site', href: '/admin/users', iconName: 'FaUsers', roles: ['admin'], description: 'Manage user accounts and permissions', keywords: ['users', 'accounts', 'roles', 'permissions', 'access'] },
-  { name: 'SEO', section: 'Growth', href: '/admin/seo', iconName: 'FaSearch', roles: ['admin', 'editor'], description: 'SEO, GTM, Analytics, Ahrefs, IPinfo, OG image', keywords: ['seo', 'meta', 'og image', 'gtm', 'google tag manager', 'analytics', 'ahrefs', 'ipinfo', 'sitemap', 'robots'] },
+  { name: 'SEO', section: 'Growth', href: '/admin/seo', iconName: 'FaSearch', roles: ['admin', 'editor'], description: 'SEO, GTM, Analytics, Ahrefs, IPinfo, OG image', keywords: ['seo', 'meta', 'og image', 'gtm', 'google tag manager', 'analytics', 'ahrefs', 'ipinfo', 'sitemap', 'robots'],
+    children: [
+      { name: 'Search Console', href: '/admin/search-console', iconName: 'FaGoogle', roles: ['admin'], description: 'Index coverage, sitemap and page inspection links', keywords: ['search console', 'gsc', 'google', 'index', 'indexing', 'coverage', 'sitemap', 'inspection', 'crawl'] },
+      { name: 'AI Visibility', href: '/admin/ai-visibility', iconName: 'FaRobot', roles: ['admin'], description: 'Is the business named by ChatGPT, Gemini, Claude and Perplexity', keywords: ['ai visibility', 'chatgpt', 'gemini', 'claude', 'perplexity', 'llm', 'answer engine', 'aeo', 'geo', 'citations', 'competitors'] },
+    ],
+  },
+  { name: 'Social Autopilot', section: 'Growth', href: '/admin/buffer', iconName: 'FaBullhorn', roles: ['admin'], description: 'AI-generated social posts published via Buffer', keywords: ['social autopilot', 'buffer', 'posts', 'scheduling', 'ai', 'linkedin', 'facebook', 'publish', 'approval', 'campaign'] },
+  { name: 'Security Checks', section: 'Growth', href: '/admin/security-checks', iconName: 'FaShieldAlt', roles: ['admin'], description: 'Every website security check, report links, PDF/HTML downloads', keywords: ['security check', 'web check', 'webcheck', 'scan', 'report', 'grade', 'leads', 'pdf', 'cloudflare fix'] },
   { name: 'Cookie Settings', section: 'Site', href: '/admin/cookies', iconName: 'FaCookie', roles: ['admin', 'editor'], description: 'Manage cookie consent and tracking', keywords: ['cookies', 'consent', 'privacy', 'gdpr', 'tracking'] },
-  { name: 'Cloudflare', section: 'Site', href: '/admin/cloudflare', iconName: 'FaCloud', roles: ['admin'], description: 'Cache, DNS, Turnstile, and WAF status (API token in Settings → Integrations)', keywords: ['cloudflare', 'cdn', 'cache', 'dns', 'turnstile', 'waf'] },
+  { name: 'Cloudflare', section: 'Site', href: '/admin/cloudflare', iconName: 'FaCloud', roles: ['admin'], description: 'Cache, DNS, Turnstile, and WAF status (API token in Settings → Integrations)', keywords: ['cloudflare', 'cdn', 'cache', 'dns', 'turnstile', 'waf'],
+    children: [
+      { name: 'Setup', href: '/admin/cloudflare/setup', iconName: 'FaCog', roles: ['admin'], description: 'Connect the Cloudflare account and zone', keywords: ['cloudflare', 'setup', 'connect', 'api token', 'zone id', 'account id', 'turnstile'] },
+    ],
+  },
   { name: 'Integrations', section: 'Site', href: '/admin/settings?tab=integrations', iconName: 'FaPlug', roles: ['admin'], description: 'Connect third-party services (under Settings)', keywords: ['integrations', 'smtp', 'telegram', 'whatsapp', 'brevo', 'stripe', 'recaptcha', 'cloudflare', 'email', 'notifications', 'api keys', 'secrets'] },
   { name: 'Backups', section: 'Operations', href: '/admin/backups', iconName: 'FaDatabase', roles: ['admin'], description: 'Manage database backups', keywords: ['backups', 'restore', 'database', 'recovery'] },
+  { name: 'Updates', section: 'Operations', href: '/admin/updates', iconName: 'FaGithub', roles: ['admin'], description: 'Update from GitHub or roll back to an earlier version', keywords: ['updates', 'update', 'rollback', 'roll back', 'deploy', 'version', 'github', 'commit', 'release'] },
   { name: 'Automation', section: 'Operations', href: '/admin/automation', iconName: 'FaRobot', roles: ['admin'], description: 'Daily site audit, dependency PRs, panel updates', keywords: ['automation', 'audit', 'cron', 'schedule', 'dependencies', 'auto-fix', 'reports', 'updates'] },
   { name: 'OODA', section: 'Operations', href: '/admin/ooda', iconName: 'FaSyncAlt', roles: ['admin'], description: 'Self-improvement loop — observe, orient, decide, act', keywords: ['ooda', 'automation', 'self-healing', 'loop', 'observe', 'orient', 'decide', 'act'] },
   { name: 'Security (Aikido)', section: 'Operations', href: '/admin/aikido', iconName: 'FaShieldAlt', roles: ['admin'], description: 'Aikido scanner — issues, blocked IPs, brute-force protection', keywords: ['security', 'aikido', 'blocked', 'ips', 'brute force', 'protection', 'scanner', 'issues'] },

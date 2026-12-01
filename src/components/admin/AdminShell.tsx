@@ -17,7 +17,7 @@ import {
   FaBars, FaTimes, FaSignOutAlt, FaEdit, FaCookie, FaSearch, FaList, FaDatabase,
   FaPalette, FaListAlt, FaCloud, FaChevronDown, FaTrash, FaSpinner, FaShieldAlt,
   FaDesktop,
-  FaPlug, FaBullhorn, FaRobot, FaSyncAlt, FaHistory, FaStore, FaBoxOpen, FaShoppingCart, FaUserFriends,
+  FaPlug, FaBullhorn, FaRobot, FaSyncAlt, FaHistory, FaGoogle, FaGithub, FaStore, FaBoxOpen, FaShoppingCart, FaUserFriends,
   FaCalendarAlt, FaConciergeBell, FaCalendarCheck, FaClock, FaGift, FaLanguage, FaUser,
   FaExternalLinkAlt, FaAngleDoubleLeft, FaAngleDoubleRight,
 } from 'react-icons/fa';
@@ -42,7 +42,7 @@ const NAV_ICONS: Record<string, IconType> = {
   FaHome, FaChartLine, FaCog, FaFileAlt, FaBullhorn, FaDesktop, FaStore, FaBoxOpen, FaShoppingCart,
   FaGift, FaUserFriends, FaCalendarAlt, FaCalendarCheck, FaConciergeBell, FaClock, FaImages,
   FaEdit, FaList, FaListAlt, FaPalette, FaLanguage, FaUsers, FaSearch, FaCookie, FaCloud,
-  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaHistory, FaUser,
+  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaHistory, FaUser, FaGoogle, FaGithub,
 };
 
 interface AdminShellProps {
