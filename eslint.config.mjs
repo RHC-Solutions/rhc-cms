@@ -1,6 +1,8 @@
 // @ts-check
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import nextPlugin from '@next/eslint-plugin-next';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
@@ -18,6 +20,12 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Registered so the `eslint-disable` directives in the source resolve.
+    // react-hooks rules stay off; only the directives need the definitions.
+    plugins: {
+      '@next/next': nextPlugin,
+      'react-hooks': reactHooks,
+    },
     languageOptions: {
       globals: {
         // Browser + Node + React globals used across this app.
@@ -60,6 +68,8 @@ export default [
       'no-constant-binary-expression': 'off',
       'no-useless-assignment': 'off',
       'prefer-const': 'warn',
+      // Plain <img> is intentional at a few sites, each with a disable directive.
+      '@next/next/no-img-element': 'warn',
     },
   },
 ];
