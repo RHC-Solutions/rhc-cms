@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { getSecret } from '@adminpanel/lib/env';
 import { sendOpsEmail, emailChannelConfigured } from '@adminpanel/lib/email';
+import { verifyTurnstileToken } from '@adminpanel/lib/cloudflare/turnstile';
 
 const USERS_FILE = path.join((process.env.SHARED_ROOT || process.cwd()), 'cms-data', 'users.json');
 const SETTINGS_FILE = path.join((process.env.SHARED_ROOT || process.cwd()), 'cms-data', 'settings.json');
@@ -75,6 +76,12 @@ function generateSecurePassword(length: number = 64): string {
   return chars.join('');
 }
 
+// Telegram parse_mode HTML rejects a raw <, > or & ("can't parse entities"),
+// and the password alphabet contains all three — escape anything interpolated.
+function escapeHtml(value: string): string {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 // Send message to Telegram
 async function sendToTelegram(botToken: string, chatId: string, message: string): Promise<boolean> {
   try {
@@ -110,10 +117,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { email } = await request.json();
+    const { email, turnstileToken } = await request.json();
 
     if (!email || typeof email !== 'string') {
       return NextResponse.json({ error: 'Email is required' }, { status: 400 });
+    }
+
+    // Turnstile bot gate. Fail-closed once a secret is configured, fail-open when
+    // Turnstile is not set up at all so the forgot-password path stays reachable.
+    if (getSecret('CLOUDFLARE_TURNSTILE_SECRET_KEY')) {
+      if (!turnstileToken || typeof turnstileToken !== 'string') {
+        return NextResponse.json({ error: 'Bot check required' }, { status: 403 });
+      }
+      const turnstile = await verifyTurnstileToken(turnstileToken);
+      if (!turnstile.success) {
+        return NextResponse.json({ error: 'Bot check failed. Please try again.' }, { status: 403 });
+      }
     }
 
     // Generic success response used to prevent account enumeration. Any path
@@ -159,18 +178,20 @@ export async function POST(request: NextRequest) {
     // even though Telegram was set up). Prefer the CONTACT pair, fall back to
     // the dedicated login-alert pair, then the legacy settings.json block.
     let telegramConfig = { botToken: '', chatId: '' };
-    {
-      // Pick a MATCHED bot+chat pair (a bot can only message chats it belongs
-      // to). Prefer the CONTACT pair — that's the channel the login-alert
-      // notifications actually deliver to, so the admin already monitors it;
-      // fall back to the dedicated login-alert pair.
-      const pairs: Array<[string, string]> = [
-        [getSecret('TELEGRAM_CONTACT_BOT_TOKEN'), getSecret('TELEGRAM_CONTACT_CHAT_ID')],
-        [getSecret('TELEGRAM_LOGIN_ALERT_BOT_TOKEN'), getSecret('TELEGRAM_LOGIN_ALERT_CHAT_ID')],
-      ];
-      const match = pairs.find(([b, c]) => b && c);
-      if (match) telegramConfig = { botToken: match[0], chatId: match[1] };
-    }
+    try {
+      {
+        // Pick a MATCHED bot+chat pair (a bot can only message chats it belongs
+        // to). Prefer the CONTACT pair — that's the channel the login-alert
+        // notifications actually deliver to, so the admin already monitors it;
+        // fall back to the dedicated login-alert pair.
+        const pairs: Array<[string, string]> = [
+          [getSecret('TELEGRAM_CONTACT_BOT_TOKEN'), getSecret('TELEGRAM_CONTACT_CHAT_ID')],
+          [getSecret('TELEGRAM_LOGIN_ALERT_BOT_TOKEN'), getSecret('TELEGRAM_LOGIN_ALERT_CHAT_ID')],
+        ];
+        const match = pairs.find(([b, c]) => b && c);
+        if (match) telegramConfig = { botToken: match[0], chatId: match[1] };
+      }
+    } catch { /* fall through to settings.json */ }
     if ((!telegramConfig.botToken || !telegramConfig.chatId) && fs.existsSync(SETTINGS_FILE)) {
       try {
         const settings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8'));
@@ -276,11 +297,11 @@ export async function POST(request: NextRequest) {
     if (!deliveredVia && telegramConfigured) {
       const message = `🔐 <b>Admin Password Reset</b>
 
-<b>Account:</b> ${user.name} (${user.email})
+<b>Account:</b> ${escapeHtml(user.name)} (${escapeHtml(user.email)})
 <b>Timestamp:</b> ${timestamp} UTC
 
 <b>New Password:</b>
-<code>${newPassword}</code>
+<code>${escapeHtml(newPassword)}</code>
 
 ⚠️ <b>Important:</b>
 • This password is 64 characters long with high complexity

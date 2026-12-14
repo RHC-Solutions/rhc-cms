@@ -42,9 +42,11 @@ your-site/
 └─ tsconfig.json                ← maps @adminpanel/* → vendor/admin-panel/src/*
 ```
 
-- **Per-site data**: the admin reads/writes `./cms-data` (theme/pages/users/secrets/cms.db)
-  or your Postgres DB. Each site keeps its own — nothing is shared between sites.
-- **In-process**: no separate service, no cross-app webhook.
+- **Per-site data**: the admin reads/writes `./cms-data` in the host site (`theme.json`,
+  `pages.json`, `users.json`, and `cms.db`, which also holds the settings and secrets) or your
+  Postgres DB. Each site keeps its own — nothing is shared between sites.
+- **In-process**: no separate service, no cross-app webhook; `revalidatePath` invalidates the
+  host site's cache directly.
 - **Collision-free imports**: all internal imports use `@adminpanel/*`, so they never clash
   with the host site's own `@/*`.
 
