@@ -69,14 +69,16 @@
     "uuid": "^14.0.0",
     "undici": "^7.28.0",
     "typescript": "7.0.2",
-    "minimatch@10": "^11.0.8"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.8",
+    "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0",
+    "glob@>=9.0.0 <14.0.6": "^14.0.6"
   },
   "peerDependencies": {
     "@types/archiver": ">=8.0.0",
     "@types/nodemailer": ">=8.0.0",
     "archiver": ">=8.0.0",
     "googleapis": ">=169.0.0",
-    "next": ">=16.1.0",
+    "next": ">=16.4.5",
     "next-auth": ">=4.24.0",
     "nodemailer": ">=9.0.1",
     "react": ">=19.0.0",

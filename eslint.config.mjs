@@ -1,6 +1,9 @@
 // @ts-check
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+// Both come with eslint-config-next. Registered so the inline
+// `eslint-disable` directives that name their rules resolve (an unknown rule
+// in a directive is a lint error).
 import nextPlugin from '@next/eslint-plugin-next';
 import reactHooks from 'eslint-plugin-react-hooks';
 
@@ -20,8 +23,6 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // Registered so the `eslint-disable` directives in the source resolve.
-    // react-hooks rules stay off; only the directives need the definitions.
     plugins: {
       '@next/next': nextPlugin,
       'react-hooks': reactHooks,
@@ -68,8 +69,10 @@ export default [
       'no-constant-binary-expression': 'off',
       'no-useless-assignment': 'off',
       'prefer-const': 'warn',
-      // Plain <img> is intentional at a few sites, each with a disable directive.
+      // Plain <img> is only used at a few intentional sites, each with an
+      // explicit disable directive. This flags any other stray <img>.
       '@next/next/no-img-element': 'warn',
+      'react-hooks/exhaustive-deps': 'warn',
     },
   },
 ];
