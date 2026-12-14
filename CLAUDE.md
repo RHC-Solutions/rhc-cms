@@ -4,7 +4,8 @@ Conventions and quick context for AI assistants working in this repo. Keep entri
 
 ## Project at a glance
 
-- **Stack**: Next.js 16 (App Router, Turbopack) + React 19 + TypeScript 5.7 + Tailwind 3.4 + NextAuth + SQLite (via `better-sqlite3`).
+- **Stack**: Next.js 16 (App Router, Turbopack) + React 19 + TypeScript 7 + Tailwind 4 + NextAuth + SQLite (via `better-sqlite3`), Postgres opt-in. Versions track the reference host.
+- **npm only**: `package-lock.json` is the one lockfile and `.npmrc` sets `legacy-peer-deps`. Never commit `pnpm-lock.yaml`/`pnpm-workspace.yaml` — the server's nightly module updater switches to pnpm when it sees one, strips `peerDependencies` (the host version floor read by `bin/admin-panel.mjs`) and leaves `package-lock.json` stale. Lint runs on the `typescript-6` alias via `scripts/eslint-ts6-shim.cjs` because typescript-eslint rejects TS 7.
 - **Auto-sync to GitHub**: a cron job at `/home/rhcsolutions_com/github-sync/auto-sync.sh` runs every 30 min and does `git add -A && git commit -m "Auto-sync: <timestamp>" && git push` against `master` of `rhcsolutions/rhcsolutions.com_2026`. **Anything you leave in the working tree will be auto-committed within 30 min under a generic timestamp message** — stage and commit deliberately *before* the next tick if you want a meaningful message, and don't expect a PR-review step. Logs: `logs/github-sync.log`. Lockfile: `/tmp/github-sync.lock`. To pause: comment the line in `crontab -e` on the host.
 - **CMS data**: JSON files in `cms-data/` (`pages.json`, `seo.json`, `cookies.json`, …) and `cms-data/cms.db`. The admin UI writes here. The site reads at request time.
 - **Deploy target**: PM2 on `web01` at `/home/rhcsolutions/htdocs/rhcsolutions.com`, fronted by Cloudflare. See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
