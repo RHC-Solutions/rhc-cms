@@ -170,9 +170,9 @@ scripts/                     # Utility scripts
 
 ## Settings
 
-Settings and secrets are rows in the `secrets` table of `cms-data/cms.db`, not an .env file
-(see INSTALL.md step 4); `SHARED_ROOT` is the one set in the process environment. Names and
-example values:
+Settings and secrets are rows in the `secrets` table of `cms-data/cms.db`, managed at
+/admin/settings (Integrations and Advanced), not an .env file (see INSTALL.md step 4);
+`SHARED_ROOT` is the one set in the process environment. Names and example values:
 
 ```text
 # Required

@@ -8,6 +8,7 @@ import {
   FaShieldAlt,
   FaBolt,
   FaKey,
+  FaRobot,
   FaGlobe,
   FaLaptopCode,
   FaChartBar,
@@ -64,7 +65,7 @@ const COLUMN_ICONS: IconType[] = [FaClipboardList, FaLightbulb, FaBolt, FaBullse
 // the editor preview shows the SAME card icons visitors see — derived from the card
 // title (or an explicit named icon), NOT the raw stored emoji. Keep NAMED/RULES in sync
 // with that file.
-const ICON_NAMED: Record<string, IconType> = {
+export const ICON_NAMED: Record<string, IconType> = {
   cloud: FaCloud, security: FaShieldAlt, ciso: FaUserShield, cio: FaUserTie,
   server: FaServer, team: FaUsers, code: FaLaptopCode, consulting: FaDraftingCompass,
   network: FaNetworkWired, operations: FaCogs, migration: FaExchangeAlt, cost: FaMoneyBillWave,
@@ -74,6 +75,7 @@ const ICON_NAMED: Record<string, IconType> = {
   lock: FaLock, bolt: FaBolt, chart: FaChartBar, target: FaBullseye, finance: FaUniversity,
   health: FaHeartbeat, aerospace: FaPlane, gaming: FaDice, telecom: FaBroadcastTower,
   briefcase: FaBriefcase, calendar: FaCalendarCheck, email: FaEnvelope, check: FaCheckCircle,
+  ai: FaRobot, robot: FaRobot, agent: FaRobot, credential: FaKey, key: FaKey,
 };
 const ICON_RULES: { test: RegExp; icon: IconType }[] = [
   { test: /schedule|book a|30.?min|consultation|calendar|strategy call/i, icon: FaCalendarCheck },
@@ -109,7 +111,7 @@ const ICON_RULES: { test: RegExp; icon: IconType }[] = [
   { test: /telecom|voip|broadcast|carrier/i, icon: FaBroadcastTower },
 ];
 const ICON_FALLBACK: IconType[] = [FaLock, FaShieldAlt, FaBolt, FaCloud, FaChartBar, FaBullseye, FaRocket, FaCog];
-function resolveCardIcon(title: string | undefined, idx = 0, explicit?: string): IconType {
+export function resolveCardIcon(title: string | undefined, idx = 0, explicit?: string): IconType {
   const key = (explicit || '').trim().toLowerCase();
   if (key && ICON_NAMED[key]) return ICON_NAMED[key];
   const t = (title || '').toLowerCase();
@@ -642,6 +644,33 @@ function renderBlock(block: ContentBlock, opts: { priority?: boolean } = {}) {
                 </li>
               ))}
             </ul>
+          </div>
+        </section>
+      );
+    }
+
+    case 'logos': {
+      const items: { name?: string; src?: string; text?: string }[] = Array.isArray(props?.items) ? props.items : [];
+      const visible = items.filter((it) => it && it.name && it.src);
+      if (!visible.length) return null;
+      const partners = props?.variant === 'partners';
+      return (
+        <section key={block.id} className="container-custom py-8">
+          <div className="flex flex-wrap justify-center gap-4">
+            {visible.map((it, idx) => (
+              <figure key={idx} className="m-0 flex flex-col items-center gap-2">
+                <div className={`w-40 h-20 rounded-lg flex items-center justify-center p-3 ${partners ? '' : 'bg-white'}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={it.src}
+                    alt={it.name}
+                    className="max-w-full max-h-full object-contain"
+                    style={partners ? { filter: 'brightness(0) invert(1)', opacity: 0.7 } : undefined}
+                  />
+                </div>
+                {!partners && it.text && <figcaption className="text-xs uppercase tracking-wider text-text-muted">{it.text}</figcaption>}
+              </figure>
+            ))}
           </div>
         </section>
       );

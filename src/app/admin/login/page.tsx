@@ -1,9 +1,16 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FaSpinner, FaExclamationCircle, FaExclamationTriangle, FaCheckCircle } from 'react-icons/fa';
+import CloudflareTurnstile from '@adminpanel/components/CloudflareTurnstile';
+
+// Turnstile is enforced server-side in authorize() whenever the secret is set.
+// The client mirrors that with the public site key: when it is absent the widget
+// is skipped entirely rather than blocking the form, so a missing key can never
+// lock an admin out of the panel.
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY;
 
 function LoginPageInner() {
   const router = useRouter();
@@ -23,6 +30,20 @@ function LoginPageInner() {
   const [resetMessage, setResetMessage] = useState('');
   // Colour/icon of resetMessage; set alongside every non-empty message.
   const [resetStatus, setResetStatus] = useState<'success' | 'error'>('error');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  // Turnstile tokens are single-use: bump this to force a fresh widget after
+  // every submit, otherwise a second attempt replays a spent token and 403s.
+  const [turnstileNonce, setTurnstileNonce] = useState(0);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken('');
+    setTurnstileNonce((n) => n + 1);
+  }, []);
+
+  // Stable identity: CloudflareTurnstile keys its script/widget effects off
+  // onVerify/onError, so an inline arrow here would tear the widget down and
+  // rebuild it on every render.
+  const handleTurnstileError = useCallback(() => setTurnstileToken(''), []);
 
   // Check if initial setup is needed
   useEffect(() => {
@@ -51,6 +72,11 @@ function LoginPageInner() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Please complete the bot check before signing in.');
+      return;
+    }
 
     setLoading(true);
 
@@ -84,6 +110,7 @@ function LoginPageInner() {
         email,
         password,
         totp,
+        turnstileToken,
         ip: clientIp,
         country: clientCountry,
         city: clientCity,
@@ -99,6 +126,9 @@ function LoginPageInner() {
       setError('An error occurred. Please try again.');
     } finally {
       setLoading(false);
+      // The token was spent by this attempt (success or not) — issue a new one
+      // so a retry is not rejected for replaying it.
+      resetTurnstile();
     }
   };
 
@@ -106,13 +136,19 @@ function LoginPageInner() {
     e.preventDefault();
     setResetMessage('');
 
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setResetStatus('error');
+      setResetMessage('Please complete the bot check first.');
+      return;
+    }
+
     setResetLoading(true);
 
     try {
       const response = await fetch('/api/admin/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail }),
+        body: JSON.stringify({ email: resetEmail, turnstileToken }),
       });
 
       const data = await response.json();
@@ -135,6 +171,7 @@ function LoginPageInner() {
       setResetMessage('An error occurred. Please try again.');
     } finally {
       setResetLoading(false);
+      resetTurnstile();
     }
   };
 
@@ -226,10 +263,20 @@ function LoginPageInner() {
                 </ul>
               </div>
 
+              {TURNSTILE_SITE_KEY && (
+                <div className="flex justify-center">
+                  <CloudflareTurnstile
+                    key={`turnstile-reset-${turnstileNonce}`}
+                    theme="dark"
+                    onVerify={setTurnstileToken}
+                    onError={handleTurnstileError}
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"
-                disabled={resetLoading}
+                disabled={resetLoading || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
                 className="btn-primary w-full py-2.5"
               >
                 {resetLoading ? (
@@ -312,10 +359,20 @@ function LoginPageInner() {
                   </p>
                 </div>
 
+                {TURNSTILE_SITE_KEY && (
+                  <div className="flex justify-center">
+                    <CloudflareTurnstile
+                      key={`turnstile-login-${turnstileNonce}`}
+                      theme="dark"
+                      onVerify={setTurnstileToken}
+                      onError={handleTurnstileError}
+                    />
+                  </div>
+                )}
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
                   className="btn-primary w-full py-2.5"
                 >
                   {loading ? (
@@ -335,6 +392,7 @@ function LoginPageInner() {
                   onClick={() => {
                     setResetMode(true);
                     setError('');
+                    resetTurnstile();
                   }}
                   className="text-sm text-text-secondary hover:text-text-primary transition-colors"
                 >

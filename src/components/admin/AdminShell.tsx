@@ -16,12 +16,14 @@ import {
   FaHome, FaFileAlt, FaImages, FaUsers, FaCog, FaChartLine,
   FaBars, FaTimes, FaSignOutAlt, FaEdit, FaCookie, FaSearch, FaList, FaDatabase,
   FaPalette, FaListAlt, FaCloud, FaChevronDown, FaTrash, FaSpinner, FaShieldAlt,
-  FaDesktop,
+  FaDesktop, FaBriefcase,
   FaPlug, FaBullhorn, FaRobot, FaSyncAlt, FaHistory, FaGoogle, FaGithub, FaStore, FaBoxOpen, FaShoppingCart, FaUserFriends,
   FaCalendarAlt, FaConciergeBell, FaCalendarCheck, FaClock, FaGift, FaLanguage, FaUser,
   FaExternalLinkAlt, FaAngleDoubleLeft, FaAngleDoubleRight,
 } from 'react-icons/fa';
 import type { IconType } from 'react-icons';
+
+type Role = 'admin' | 'editor' | 'jobs_manager';
 
 interface NavItem {
   name: string;
@@ -42,7 +44,7 @@ const NAV_ICONS: Record<string, IconType> = {
   FaHome, FaChartLine, FaCog, FaFileAlt, FaBullhorn, FaDesktop, FaStore, FaBoxOpen, FaShoppingCart,
   FaGift, FaUserFriends, FaCalendarAlt, FaCalendarCheck, FaConciergeBell, FaClock, FaImages,
   FaEdit, FaList, FaListAlt, FaPalette, FaLanguage, FaUsers, FaSearch, FaCookie, FaCloud,
-  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaHistory, FaUser, FaGoogle, FaGithub,
+  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaHistory, FaUser, FaGoogle, FaGithub, FaBriefcase,
 };
 
 interface AdminShellProps {

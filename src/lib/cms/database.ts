@@ -10,7 +10,7 @@ const driver = getDriver();
 // Content Block Types
 export interface ContentBlock {
   id: string;
-  type: 'hero' | 'features' | 'services' | 'stats' | 'cta' | 'text' | 'heading' | 'benefits' | 'process' | 'pricing' | 'testimonials' | 'faq' | 'team' | 'clients' | 'contact_cta' | 'image' | 'spacer' | 'paragraph' | 'cards' | 'columns' | 'testimonial' | 'list' | 'button' | 'worldmap' | 'contactform' | 'servicescarousel' | 'aboutpreview' | 'testimonialscarousel' | 'clientsteaser' | 'ctasection' | 'richtext' | 'staticpage';
+  type: 'hero' | 'features' | 'services' | 'stats' | 'cta' | 'text' | 'heading' | 'benefits' | 'process' | 'pricing' | 'testimonials' | 'faq' | 'team' | 'clients' | 'contact_cta' | 'image' | 'spacer' | 'paragraph' | 'cards' | 'columns' | 'testimonial' | 'list' | 'button' | 'worldmap' | 'contactform' | 'servicescarousel' | 'aboutpreview' | 'testimonialscarousel' | 'clientsteaser' | 'ctasection' | 'richtext' | 'staticpage' | 'logos';
   props: Record<string, any>;
   order: number;
 }
@@ -152,7 +152,7 @@ export class CMSDatabase {
         description TEXT,
         category TEXT,
         status TEXT DEFAULT 'draft',
-        "showInFooter" INTEGER DEFAULT 0,
+        "showInFooter" INTEGER DEFAULT 1,
         blocks TEXT,
         seo TEXT,
         "createdAt" TEXT NOT NULL,

@@ -15,6 +15,7 @@ interface SEOSettings {
   googleTagManagerId: string;
   googleAnalytics4Id: string;
   googleSearchConsoleVerification: string;
+  bingWebmasterVerification?: string;
   // Ahrefs Integration
   ahrefsId: string;
   ahrefsApiKey: string;
@@ -36,6 +37,7 @@ const defaultSettings: SEOSettings = {
   googleTagManagerId: process.env.NEXT_PUBLIC_GTM_ID || '',
   googleAnalytics4Id: process.env.NEXT_PUBLIC_GA4_ID || '',
   googleSearchConsoleVerification: '',
+  bingWebmasterVerification: '',
   ahrefsId: '',
   ahrefsApiKey: '',
   ahrefsDomain: '',

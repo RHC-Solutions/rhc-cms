@@ -59,6 +59,11 @@ export const ADMIN_NAV: AdminNavEntry[] = [
   },
   { name: 'Media', section: 'Content', href: '/admin/media', iconName: 'FaImages', roles: ['admin', 'editor'], description: 'Manage images and files', keywords: ['media', 'images', 'files', 'upload', 'gallery', 'logo', 'favicon'] },
   { name: 'Forms', section: 'Content', href: '/admin/forms', iconName: 'FaEdit', roles: ['admin', 'editor'], description: 'Manage contact forms and submissions', keywords: ['forms', 'submissions', 'contact', 'messages', 'inquiries'] },
+  { name: 'Jobs', section: 'Content', href: '/admin/jobs', iconName: 'FaBriefcase', roles: ['admin', 'editor'], description: 'Job openings on the careers page', keywords: ['jobs', 'careers', 'openings', 'vacancies', 'positions', 'hiring'],
+    children: [
+      { name: 'Applications', href: '/admin/jobs/applications', iconName: 'FaList', roles: ['admin', 'editor'], description: 'Applications received for job openings', keywords: ['applications', 'applicants', 'candidates', 'cv', 'resume'] },
+    ],
+  },
   { name: 'Menu', section: 'Content', href: '/admin/menu', iconName: 'FaList', roles: ['admin', 'editor'], description: 'Configure site navigation', keywords: ['menu', 'navigation', 'links', 'structure'] },
   { name: 'Footer', section: 'Content', href: '/admin/footer', iconName: 'FaListAlt', roles: ['admin', 'editor'], description: 'Manage footer content and social links', keywords: ['footer', 'links', 'social', 'linkedin', 'facebook', 'instagram', 'telegram'] },
   { name: 'Theme Settings', section: 'Site', href: '/admin/theme', iconName: 'FaPalette', roles: ['admin', 'editor'], description: 'Customize site theme colors and appearance', keywords: ['theme', 'colors', 'appearance', 'branding', 'logo', 'favicon', 'styling'] },

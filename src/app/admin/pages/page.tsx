@@ -11,11 +11,11 @@ import {
   FaCamera, FaMap, FaEnvelope, FaRocket, FaComments, FaHandshake, FaInfoCircle, FaBullhorn
 } from 'react-icons/fa';
 import Link from 'next/link';
-import { BlockRenderer } from '@adminpanel/components/cms/BlockRenderer';
+import { BlockRenderer, ICON_NAMED, resolveCardIcon } from '@adminpanel/components/cms/BlockRenderer';
 
 interface ContentBlock {
   id: string;
-  type: 'heading' | 'paragraph' | 'image' | 'button' | 'list' | 'cards' | 'hero' | 'cta' | 'columns' | 'testimonial' | 'worldmap' | 'contactform' | 'servicescarousel' | 'testimonialscarousel' | 'clientsteaser' | 'aboutpreview' | 'ctasection' | 'richtext' | 'faq' | 'staticpage';
+  type: 'heading' | 'paragraph' | 'image' | 'button' | 'list' | 'cards' | 'hero' | 'cta' | 'columns' | 'testimonial' | 'worldmap' | 'contactform' | 'servicescarousel' | 'testimonialscarousel' | 'clientsteaser' | 'aboutpreview' | 'ctasection' | 'richtext' | 'faq' | 'staticpage' | 'logos';
   props: any;
   order: number;
 }
@@ -55,16 +55,61 @@ function writeProp(props: any, key: string, value: string): Record<string, any> 
   return { ...base, [key]: value };
 }
 
-// Card icon choices. Empty value = auto (the public renderer derives an icon from the
-// card title). Keep this list in sync with NAMED in
-// src/components/redesign/icons.tsx (resolveServiceIcon honours these names).
-const ICON_OPTIONS = [
-  'cloud', 'security', 'ciso', 'cio', 'server', 'team', 'code', 'consulting', 'network',
-  'operations', 'migration', 'cost', 'architecture', 'audit', 'recovery', 'performance',
-  'project', 'learning', 'global', 'balance', 'partnership', 'innovation', 'excellence',
-  'rocket', 'lock', 'bolt', 'chart', 'target', 'finance', 'health', 'aerospace', 'gaming',
-  'telecom', 'briefcase', 'calendar', 'email', 'check',
-];
+// Card icon choices: every name the renderers honour (ICON_NAMED in BlockRenderer,
+// mirrored by NAMED in the site's src/components/redesign/icons.tsx). Empty value =
+// auto (the icon is derived from the card title). Shown as a visual picker.
+const ICON_OPTIONS = Object.keys(ICON_NAMED);
+const ICON_LABELS: Record<string, string> = { ciso: 'vCISO', cio: 'vCIO', ai: 'AI' };
+const iconLabel = (name: string) => ICON_LABELS[name] || name.charAt(0).toUpperCase() + name.slice(1);
+
+function IconPicker({ value, title, index, onChange }: { value: string; title?: string; index: number; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const current = ICON_OPTIONS.includes(value) ? value : '';
+  const Current = resolveCardIcon(title, index, current);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  const tile = (name: string, Icon: ReturnType<typeof resolveCardIcon>, label: string) => (
+    <button
+      key={name || 'auto'}
+      type="button"
+      title={label}
+      onClick={() => { onChange(name); setOpen(false); }}
+      className={`flex flex-col items-center gap-1 rounded border p-2 text-xs transition-colors ${
+        current === name ? 'border-cyber-green bg-cyber-green/10 text-cyber-green' : 'border-dark-border text-text-secondary hover:border-cyber-cyan hover:text-text-primary'
+      }`}
+    >
+      <Icon className="text-xl" aria-hidden="true" />
+      <span className="truncate max-w-full">{label}</span>
+    </button>
+  );
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-3 bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm hover:border-cyber-cyan"
+      >
+        <Current className="text-lg text-cyber-green" aria-hidden="true" />
+        <span>Icon: {current ? iconLabel(current) : 'Auto (from title)'}</span>
+        <span className="ml-auto text-text-muted text-xs">{open ? 'Close' : 'Change'}</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div className="absolute z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-lg border border-dark-border bg-dark-card p-2 shadow-xl grid grid-cols-4 sm:grid-cols-6 gap-2">
+            {tile('', resolveCardIcon(title, index, ''), 'Auto')}
+            {ICON_OPTIONS.map((name) => tile(name, ICON_NAMED[name], iconLabel(name)))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function CMSPagesEditor() {
   const { addToast } = useToast();
@@ -98,6 +143,21 @@ export default function CMSPagesEditor() {
   useEffect(() => {
     fetchPages();
   }, [fetchPages]);
+
+  // Deep link from admin search: /admin/pages?edit=<id> opens that page's editor.
+  const [deepLinked, setDeepLinked] = useState(false);
+  useEffect(() => {
+    if (deepLinked || !pages.length) return;
+    const id = new URLSearchParams(window.location.search).get('edit');
+    if (!id) return;
+    const page = pages.find((p) => String(p.id) === id);
+    setDeepLinked(true);
+    if (page) {
+      setEditingPage(JSON.parse(JSON.stringify(page)));
+      setShowEditor(true);
+      setSelectedBlockId(null);
+    }
+  }, [pages, deepLinked]);
 
   const handleEdit = useCallback((page: CMSPage) => {
     setEditingPage(JSON.parse(JSON.stringify(page))); // Deep clone
@@ -157,6 +217,8 @@ export default function CMSPagesEditor() {
       slug: '/new-page',
       category: 'Main',
       status: 'draft',
+      // Pages opt IN to the footer by default; uncheck per page to hide one.
+      showInFooter: true,
       blocks: [],
       createdBy: 'admin',
       createdAt: new Date().toISOString(),
@@ -238,6 +300,9 @@ export default function CMSPagesEditor() {
             { question: 'Sample question 2?', answer: 'Sample answer 2.' },
           ],
         };
+        break;
+      case 'logos':
+        props = { variant: 'clients', items: [{ name: '', src: '', href: '', text: '' }] };
         break;
       case 'worldmap':
         props = {};
@@ -338,13 +403,36 @@ export default function CMSPagesEditor() {
         );
       case 'heading':
         return (
-          <input
-            type="text"
-            value={readProp(block.props, 'text')}
-            onChange={(e) => updateBlock(block.id, { props: writeProp(block.props, 'text', e.target.value) })}
-            placeholder="Heading text"
-            className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
-          />
+          <div className="space-y-2">
+            <input
+              type="text"
+              value={(block.props && typeof block.props === 'object' && block.props.eyebrow) || ''}
+              onChange={(e) => updateBlock(block.id, { props: writeProp(block.props, 'eyebrow', e.target.value) })}
+              placeholder="Eyebrow: small label above the heading (optional)"
+              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
+            />
+            <input
+              type="text"
+              value={readProp(block.props, 'text')}
+              onChange={(e) => updateBlock(block.id, { props: writeProp(block.props, 'text', e.target.value) })}
+              placeholder="Heading text"
+              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
+            />
+            <input
+              type="text"
+              value={(block.props && typeof block.props === 'object' && block.props.description) || ''}
+              onChange={(e) => updateBlock(block.id, { props: writeProp(block.props, 'description', e.target.value) })}
+              placeholder="Intro line under the heading (optional, shown when an illustration is set)"
+              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
+            />
+            <input
+              type="text"
+              value={(block.props && typeof block.props === 'object' && block.props.image) || ''}
+              onChange={(e) => updateBlock(block.id, { props: writeProp(block.props, 'image', e.target.value) })}
+              placeholder="Illustration URL, e.g. /media/services/cloud-v1.svg (optional)"
+              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
+            />
+          </div>
         );
       case 'paragraph':
         return (
@@ -486,19 +574,15 @@ export default function CMSPagesEditor() {
                     placeholder="Card description"
                     className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm min-h-15 resize-none"
                   />
-                  <select
-                    value={ICON_OPTIONS.includes(card.icon) ? card.icon : ''}
-                    onChange={(e) => {
-                      const next = cards.map((c: any, i: number) => i === idx ? { ...c, icon: e.target.value } : c);
+                  <IconPicker
+                    value={card.icon || ''}
+                    title={typeof card.title === 'string' ? card.title : ''}
+                    index={idx}
+                    onChange={(icon) => {
+                      const next = cards.map((c: any, i: number) => i === idx ? { ...c, icon } : c);
                       updateCards(next);
                     }}
-                    className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm"
-                  >
-                    <option value="">Icon: Auto (from title)</option>
-                    {ICON_OPTIONS.map((name) => (
-                      <option key={name} value={name}>{`Icon: ${name}`}</option>
-                    ))}
-                  </select>
+                  />
                   <input
                     type="text"
                     value={card.link?.url ?? card.url ?? ''}
@@ -681,6 +765,88 @@ export default function CMSPagesEditor() {
             <p className="text-xs text-text-muted">HTML tags: &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;strong&gt;</p>
           </div>
         );
+      case 'logos': {
+        type LogoItem = { name?: string; src?: string; href?: string; text?: string };
+        const items: LogoItem[] = Array.isArray(block.props?.items) ? block.props.items : [];
+        const partners = block.props?.variant === 'partners';
+        const setItems = (next: LogoItem[]) => updateBlock(block.id, { props: { ...block.props, items: next } });
+        const setItem = (idx: number, patch: LogoItem) => setItems(items.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+        const move = (idx: number, dir: -1 | 1) => {
+          const j = idx + dir;
+          if (j < 0 || j >= items.length) return;
+          const next = [...items];
+          [next[idx], next[j]] = [next[j], next[idx]];
+          setItems(next);
+        };
+        const field = 'w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary text-sm';
+        return (
+          <div className="space-y-3">
+            <select
+              value={partners ? 'partners' : 'clients'}
+              onChange={(e) => updateBlock(block.id, { props: { ...block.props, variant: e.target.value } })}
+              className={field}
+            >
+              <option value="clients">Client logos: full colour on white tiles, with industry</option>
+              <option value="partners">Partner logos: white silhouettes</option>
+            </select>
+            <p className="text-xs text-text-muted">
+              The homepage {partners ? 'partner' : 'client'} strip shows this list too. Upload logo files in{' '}
+              <a href="/admin/media" target="_blank" rel="noopener" className="text-cyber-green underline">Media</a>, then
+              paste the file URL (for example /uploads/123.png).
+              {!partners && ' Tiles are white, so a logo made for dark backgrounds needs a dark version.'}
+            </p>
+            {items.map((it, idx) => (
+              <div key={idx} className="bg-dark-lighter border border-dark-border rounded p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs text-text-muted">
+                  <span>Logo {idx + 1}</span>
+                  <div className="flex items-center gap-3">
+                    <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="hover:text-text-primary disabled:opacity-30" aria-label="Move up">
+                      <FaArrowUp aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} className="hover:text-text-primary disabled:opacity-30" aria-label="Move down">
+                      <FaArrowDown aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="text-cyber-red hover:text-red-400">
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className={`w-28 h-14 shrink-0 rounded flex items-center justify-center p-2 ${partners ? 'bg-dark border border-dark-border' : 'bg-white'}`}>
+                    {it.src ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={it.src} alt="" className="max-w-full max-h-full object-contain" style={partners ? { filter: 'brightness(0) invert(1)' } : undefined} />
+                    ) : (
+                      <span className="text-xs text-text-muted">No image</span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={it.src || ''}
+                    onChange={(e) => setItem(idx, { src: e.target.value })}
+                    placeholder="Logo file URL (/uploads/... or /logos/...)"
+                    className={field}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" value={it.name || ''} onChange={(e) => setItem(idx, { name: e.target.value })} placeholder="Company name" className={field} />
+                  <input type="text" value={it.href || ''} onChange={(e) => setItem(idx, { href: e.target.value })} placeholder="Website (https://...)" className={field} />
+                </div>
+                {!partners && (
+                  <input type="text" value={it.text || ''} onChange={(e) => setItem(idx, { text: e.target.value })} placeholder="Industry, shown under the logo (e.g. Online trading)" className={field} />
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setItems([...items, { name: '', src: '', href: '', text: '' }])}
+              className="w-full bg-dark border border-dashed border-cyber-cyan text-cyber-cyan rounded py-2 text-sm hover:bg-dark-lighter"
+            >
+              + Add logo
+            </button>
+          </div>
+        );
+      }
       case 'faq': {
         const items: { question: string; answer: string }[] = Array.isArray(block.props?.items) ? block.props.items : [];
         const setItems = (next: { question: string; answer: string }[]) =>
@@ -766,6 +932,7 @@ export default function CMSPagesEditor() {
         const level = block.props?.level || 2;
         return (
           <div className={`text-text-primary font-bold ${alignClass}`}>
+            {block.props?.eyebrow && <div className="text-xs font-mono uppercase tracking-wider text-cyber-green mb-1">{block.props.eyebrow}</div>}
             {level === 1 ? <div className="text-4xl">{block.props.text || block.props}</div> :
              level === 2 ? <div className="text-3xl">{block.props.text || block.props}</div> :
              <div className="text-2xl">{block.props.text || block.props}</div>}
@@ -1064,16 +1231,16 @@ export default function CMSPagesEditor() {
       {/* WYSIWYG Editor Modal */}
       <AnimatePresence>
         {showEditor && editingPage && (
-          <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="fixed inset-0 bg-dark z-50 flex">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-dark border-2 border-cyber-green rounded-xl w-full max-w-7xl my-8"
+              className="bg-dark w-full h-full flex flex-col"
             >
               {/* Editor Header */}
-              <div className="border-b border-cyber-green/30 p-6">
-                <div className="flex justify-between items-start mb-4">
+              <div className="border-b border-cyber-green/30 px-6 py-4 shrink-0">
+                <div className="flex justify-between items-start">
                   <div className="flex-1 space-y-3">
                     <input
                       type="text"
@@ -1141,10 +1308,10 @@ export default function CMSPagesEditor() {
               </div>
 
               {/* Editor Content */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 min-h-150">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 overflow-y-auto lg:overflow-hidden">
                 {/* Editor Panel */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-col min-h-0 gap-4">
+                  <div className="flex items-center justify-between gap-4 shrink-0">
                     <h3 className="text-lg font-bold text-text-primary">Content Blocks</h3>
                     <div className="flex flex-wrap gap-2">
                       <button onClick={() => addBlock('hero')} className="px-2 py-1 bg-dark-card hover:bg-dark-lighter border border-cyber-green rounded text-cyber-green text-xs">
@@ -1167,6 +1334,9 @@ export default function CMSPagesEditor() {
                       </button>
                       <button onClick={() => addBlock('cards')} className="px-2 py-1 bg-dark-card hover:bg-dark-lighter border border-dark-border rounded text-text-secondary text-xs">
                         Cards
+                      </button>
+                      <button onClick={() => addBlock('logos')} className="px-2 py-1 bg-dark-card hover:bg-dark-lighter border border-dark-border rounded text-text-secondary text-xs">
+                        Logos
                       </button>
                       <button onClick={() => addBlock('cta')} className="px-2 py-1 bg-dark-card hover:bg-dark-lighter border border-dark-border rounded text-text-secondary text-xs">
                         CTA
@@ -1199,7 +1369,7 @@ export default function CMSPagesEditor() {
                     </div>
                   </div>
 
-                  <div className="space-y-4 max-h-[calc(100vh-350px)] overflow-y-auto pr-2">
+                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-2">
                     {editingPage.blocks.map((block, index) => (
                       <div
                         key={block.id}
@@ -1294,7 +1464,7 @@ export default function CMSPagesEditor() {
                 </div>
 
                 {/* Live Preview Panel */}
-                <div className="bg-dark-card rounded-lg p-8 border border-dark-border overflow-y-auto max-h-[calc(100vh-350px)]">
+                <div className="bg-dark-card rounded-lg p-8 border border-dark-border overflow-y-auto min-h-0">
                   <div className="flex items-center justify-between mb-6 pb-4 border-b border-dark-border">
                     <h3 className="text-lg font-bold text-text-primary">Live Preview</h3>
                     <FaEye className="text-cyber-cyan" aria-hidden="true" />
