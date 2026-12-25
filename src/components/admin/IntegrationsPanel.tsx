@@ -14,6 +14,7 @@ import {
   FaFlask,
 } from 'react-icons/fa';
 import { INTEGRATIONS, type Integration, type IntegrationField } from '@adminpanel/lib/integrations';
+import GitHubWebLogin from './GitHubWebLogin';
 
 type ValueMap = Record<string, string>;
 type Message = { type: 'success' | 'error'; text: string };
@@ -33,6 +34,8 @@ export default function IntegrationsPanel() {
   const [messages, setMessages] = useState<Record<string, Message | null>>({});
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResults, setTestResults] = useState<Record<string, TestResult | null>>({});
+  // The GitHub card also works through the server's web sign-in, with no field filled.
+  const [githubLogin, setGithubLogin] = useState('');
 
   const loadConfig = useCallback(async () => {
     try {
@@ -51,6 +54,13 @@ export default function IntegrationsPanel() {
   useEffect(() => {
     loadConfig();
   }, [loadConfig]);
+
+  useEffect(() => {
+    fetch('/api/admin/integrations/github-login', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
+      .catch(() => {});
+  }, []);
 
   const toggleExpanded = (id: string) =>
     setExpanded((p) => ({ ...p, [id]: !p[id] }));
@@ -186,17 +196,23 @@ export default function IntegrationsPanel() {
                     {integration.description}
                   </span>
                 )}
-                <span
-                  className={`ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold ${
-                    filled === total && total > 0
-                      ? 'bg-green-500/20 text-green-400'
-                      : filled === 0
-                      ? 'bg-red-500/20 text-red-400'
-                      : 'bg-yellow-500/20 text-yellow-400'
-                  }`}
-                >
-                  {filled} / {total} set
-                </span>
+                {integration.id === 'github' && githubLogin && !(values.GITHUB_TOKEN ?? '').trim() ? (
+                  <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-green-500/20 text-green-400">
+                    Signed in
+                  </span>
+                ) : (
+                  <span
+                    className={`ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      filled === total && total > 0
+                        ? 'bg-green-500/20 text-green-400'
+                        : filled === 0
+                        ? 'bg-red-500/20 text-red-400'
+                        : 'bg-yellow-500/20 text-yellow-400'
+                    }`}
+                  >
+                    {filled} / {total} set
+                  </span>
+                )}
               </button>
 
               {isOpen && (
@@ -214,6 +230,19 @@ export default function IntegrationsPanel() {
                       </a>
                     )}
                   </div>
+
+                  {integration.id === 'github' && (
+                    <GitHubWebLogin
+                      onChange={(signedIn) => {
+                        if (!signedIn) return;
+                        fetch('/api/admin/integrations/github-login', { credentials: 'include', cache: 'no-store' })
+                          .then((r) => (r.ok ? r.json() : null))
+                          .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
+                          .catch(() => {});
+                        handleTest(integration);
+                      }}
+                    />
+                  )}
 
                   <FieldGroup
                     fields={integration.fields}

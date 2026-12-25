@@ -176,12 +176,12 @@ export const INTEGRATIONS: Integration[] = [
     id: 'github',
     name: 'GitHub (updates & rollbacks)',
     description:
-      'The site\'s code repository. Used by Updates & rollbacks (/admin/updates) to list versions, pull the latest code and push rollbacks. Use a fine-grained token limited to this repository with Contents: Read and write (and Metadata: Read). Without a token, the server\'s own git login is used.',
+      'The site\'s code repository. Used by Updates & rollbacks (/admin/updates) to list versions, pull the latest code and push rollbacks. Sign in with GitHub below (web sign-in on the server), or paste an access token instead. A token, when set, is used first.',
     dashboardLink: 'https://github.com/settings/personal-access-tokens/new',
     fields: [
-      { envVar: 'GITHUB_TOKEN', label: 'Access token', type: 'secret', description: 'github.com → Settings → Developer settings → Fine-grained tokens. Repository access: only the site repository.' },
       { envVar: 'GITHUB_REPO', label: 'Repository', type: 'text', example: 'RHC-Solutions/rhcsolutions.com_2026', description: 'owner/name. Leave empty to use the server checkout\'s remote.' },
       { envVar: 'GITHUB_BRANCH', label: 'Branch', type: 'text', example: 'main', description: 'The branch the live site follows. Default: main.' },
+      { envVar: 'GITHUB_TOKEN', label: 'Access token', type: 'secret', group: 'Access token (optional, instead of the web sign-in)', description: 'A fine-grained token limited to this repository, with Contents: Read and write and Metadata: Read (github.com → Settings → Developer settings → Fine-grained tokens).' },
     ],
   },
   {
