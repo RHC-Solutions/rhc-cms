@@ -11,6 +11,7 @@
  * Only the account name and the scope names are reported. Server-only.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { deleteSecret, getSecret, setSecrets } from './env';
 
 const HOST = 'github.com';
 /** GitHub's device codes live 15 minutes. */
@@ -51,11 +52,11 @@ export function ghEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function gh(args: string[], timeout = 15_000): Promise<{ code: number; out: string }> {
+function gh(args: string[], timeout = 15_000): Promise<{ code: number; out: string; stdout: string }> {
   return new Promise((resolve) => {
     execFile('gh', args, { env: ghEnv(), timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0;
-      resolve({ code, out: `${stdout || ''}${stderr || ''}` });
+      resolve({ code, out: `${stdout || ''}${stderr || ''}`, stdout: String(stdout || '') });
     });
   });
 }
@@ -68,10 +69,13 @@ export async function ghAvailable(): Promise<boolean> {
 
 /** `gh api <path>` as parsed JSON, with the server's sign-in. Throws GitHub's message on failure. */
 export async function ghApi<T = any>(path: string): Promise<T> {
-  const { code, out } = await gh(['api', '-H', 'X-GitHub-Api-Version: 2022-11-28', path]);
+  const { code, out, stdout } = await gh(['api', '-H', 'X-GitHub-Api-Version: 2022-11-28', path]);
   let json: any = null;
-  try { json = JSON.parse(out.slice(out.indexOf('{'))); } catch { /* not JSON */ }
-  if (code !== 0) throw new Error(json?.message || out.trim().split('\n').pop() || 'GitHub request failed');
+  try { json = JSON.parse(stdout); } catch { /* not JSON */ }
+  if (code !== 0) {
+    const last = (out.trim().split('\n').pop() || '').replace(/^gh:\s*/, '');
+    throw new Error(json?.message || last || 'GitHub request failed');
+  }
   return json as T;
 }
 
@@ -170,4 +174,108 @@ export async function cancelGitHubLogin(): Promise<GitHubLoginStatus> {
   if (alive(s)) s.child?.kill();
   s.child = null; s.code = ''; s.url = ''; s.error = '';
   return getGitHubLoginStatus();
+}
+
+// ---------- repository and branch, read from GitHub ----------
+
+/** Updates & rollbacks follow this branch until another one is chosen. */
+export const DEFAULT_BRANCH = 'main';
+/** A branch name we are willing to hand to git: no spaces, no '@', no leading dash. */
+export const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+
+/** A GitHub API GET: with the access token when one is saved, otherwise with the web sign-in. */
+export async function githubGet<T = any>(path: string): Promise<T> {
+  const token = (getSecret('GITHUB_TOKEN') || '').trim();
+  if (!token) return ghApi<T>(path);
+  const res = await fetch(`https://api.github.com/${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'rhc-admin' },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.message || `GitHub answered ${res.status}`);
+  return data as T;
+}
+
+export interface GitHubRepoInfo {
+  /** How GitHub is reached: a saved access token (used first), the web sign-in, or nothing yet. */
+  access: 'token' | 'sign-in' | 'none';
+  /** owner/name of the server checkout's GitHub remote; '' when the code is not a GitHub checkout. */
+  repo: string;
+  url: string;
+  private: boolean;
+  canPush: boolean;
+  /** Branch names on GitHub (the first 300). */
+  branches: string[];
+  /** The branch the site follows: the chosen one, else the default. */
+  branch: string;
+  /** A branch was chosen here (otherwise `branch` is the default). */
+  branchChosen: boolean;
+  /** GitHub has no branch of that name. */
+  branchMissing: boolean;
+  /** Why the repository could not be read, if it could not. */
+  error: string;
+}
+
+/** The repository of the server's code checkout and its branches, as GitHub reports them. */
+export async function getGitHubRepoInfo(): Promise<GitHubRepoInfo> {
+  const token = (getSecret('GITHUB_TOKEN') || '').trim();
+  const chosen = (getSecret('GITHUB_BRANCH') || '').trim();
+  const info: GitHubRepoInfo = {
+    access: token ? 'token' : 'none',
+    repo: await checkoutRepo(),
+    url: '', private: false, canPush: false, branches: [],
+    branch: chosen || DEFAULT_BRANCH, branchChosen: !!chosen, branchMissing: false, error: '',
+  };
+  if (!token) {
+    const who = (await ghAvailable()) ? await signedInAs() : { signedIn: false };
+    if (!who.signedIn) return info;
+    info.access = 'sign-in';
+  }
+  if (!info.repo) {
+    info.error = 'The code on this server is not a GitHub checkout, so there is no repository to follow.';
+    return info;
+  }
+  try {
+    const r = await githubGet<any>(`repos/${info.repo}`);
+    info.repo = String(r.full_name || info.repo);
+    info.url = String(r.html_url || `https://github.com/${info.repo}`);
+    info.private = !!r.private;
+    info.canPush = !!r.permissions?.push;
+    for (let page = 1; page <= 3; page++) {
+      const list = await githubGet<any[]>(`repos/${info.repo}/branches?per_page=100&page=${page}`);
+      if (!Array.isArray(list)) break;
+      info.branches.push(...list.map((b) => String(b?.name || '')).filter(Boolean));
+      if (list.length < 100) break;
+    }
+    info.branchMissing = !info.branches.includes(info.branch);
+  } catch (e: any) {
+    info.error = e?.message || 'GitHub could not be reached';
+  }
+  return info;
+}
+
+/** Follow another branch. It must exist on GitHub; nothing is saved otherwise. */
+export async function setGitHubBranch(branch: string): Promise<{ ok: boolean; error: string }> {
+  const name = String(branch || '').trim();
+  if (!BRANCH_RE.test(name) || name.includes('..')) return { ok: false, error: 'That is not a branch name.' };
+  const repo = await checkoutRepo();
+  if (!repo) return { ok: false, error: 'The code on this server is not a GitHub checkout.' };
+  try {
+    await githubGet(`repos/${repo}/branches/${name.split('/').map(encodeURIComponent).join('/')}`);
+  } catch (e: any) {
+    const why = String(e?.message || '');
+    return {
+      ok: false,
+      error: /not found/i.test(why)
+        ? `GitHub has no branch "${name}" in ${repo}.`
+        : `The branch could not be checked on GitHub: ${why || 'no answer'}`,
+    };
+  }
+  setSecrets({ GITHUB_BRANCH: name });
+  return { ok: true, error: '' };
+}
+
+/** Drop the saved access token, so GitHub is reached through the web sign-in again. */
+export function removeGitHubToken(): void {
+  deleteSecret('GITHUB_TOKEN');
 }

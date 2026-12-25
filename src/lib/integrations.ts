@@ -22,6 +22,15 @@ export interface IntegrationField {
   example?: string;
   /** Optional: free-form group name for visually clustering fields within an integration */
   group?: string;
+  /**
+   * Optional: a regular expression the saved value must match. It stops a wrong
+   * value from being saved at all, such as a password a browser autofilled into
+   * a token field. `patternHint` is the message shown when it doesn't match.
+   */
+  pattern?: string;
+  patternHint?: string;
+  /** Optional: the integration works without this field, so an empty one is not flagged. */
+  optional?: boolean;
 }
 
 export interface Integration {
@@ -176,12 +185,16 @@ export const INTEGRATIONS: Integration[] = [
     id: 'github',
     name: 'GitHub (updates & rollbacks)',
     description:
-      'The site\'s code repository. Used by Updates & rollbacks (/admin/updates) to list versions, pull the latest code and push rollbacks. Sign in with GitHub below (web sign-in on the server), or paste an access token instead. A token, when set, is used first.',
+      'The site\'s code repository. Used by Updates & rollbacks (/admin/updates) to list versions, pull the latest code and push rollbacks. Sign in with GitHub below; the repository and its branches are then read from GitHub, nothing is typed in. An access token is optional and, when set, is used first.',
     dashboardLink: 'https://github.com/settings/personal-access-tokens/new',
     fields: [
-      { envVar: 'GITHUB_REPO', label: 'Repository', type: 'text', example: 'RHC-Solutions/rhcsolutions.com_2026', description: 'owner/name. Leave empty to use the server checkout\'s remote.' },
-      { envVar: 'GITHUB_BRANCH', label: 'Branch', type: 'text', example: 'main', description: 'The branch the live site follows. Default: main.' },
-      { envVar: 'GITHUB_TOKEN', label: 'Access token', type: 'secret', group: 'Access token (optional, instead of the web sign-in)', description: 'A fine-grained token limited to this repository, with Contents: Read and write and Metadata: Read (github.com → Settings → Developer settings → Fine-grained tokens).' },
+      {
+        envVar: 'GITHUB_TOKEN', label: 'Access token', type: 'secret', optional: true,
+        group: 'Access token (optional, instead of the web sign-in)',
+        description: 'A fine-grained token limited to this repository, with Contents: Read and write and Metadata: Read (github.com → Settings → Developer settings → Fine-grained tokens).',
+        pattern: '^(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})$',
+        patternHint: 'this is not a GitHub token (they start with github_pat_ or ghp_). Nothing was saved.',
+      },
     ],
   },
   {
@@ -242,4 +255,9 @@ export const INTEGRATIONS: Integration[] = [
  *  poison the secrets table. */
 export const MANAGED_SECRET_KEYS: ReadonlySet<string> = new Set(
   INTEGRATIONS.flatMap((i) => i.fields.map((f) => f.envVar)),
+);
+
+/** Catalog field by key, for per-field checks on save. */
+export const INTEGRATION_FIELDS: ReadonlyMap<string, IntegrationField> = new Map(
+  INTEGRATIONS.flatMap((i) => i.fields.map((f) => [f.envVar, f] as const)),
 );

@@ -247,3 +247,11 @@
 @media (prefers-reduced-motion: no-preference) {
   .adm :is(.btn-primary, .btn-secondary, .btn-danger):not(:disabled):active { scale: 0.96; }
 }
+
+/* Secret fields: a text input shown as dots. Not type="password", so browsers
+   and password managers don't take the form for a login and autofill it. */
+.adm-secret-mask:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+}

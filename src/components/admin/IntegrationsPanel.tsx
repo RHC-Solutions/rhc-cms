@@ -36,6 +36,8 @@ export default function IntegrationsPanel() {
   const [testResults, setTestResults] = useState<Record<string, TestResult | null>>({});
   // The GitHub card also works through the server's web sign-in, with no field filled.
   const [githubLogin, setGithubLogin] = useState('');
+  // Bumped after the GitHub card is saved, so its panel reads GitHub again.
+  const [githubRefresh, setGithubRefresh] = useState(0);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -109,6 +111,7 @@ export default function IntegrationsPanel() {
           ...p,
           [integration.id]: { type: 'success', text: data.message || 'Saved.' },
         }));
+        if (integration.id === 'github') setGithubRefresh((n) => n + 1);
       } else {
         setMessages((p) => ({
           ...p,
@@ -196,10 +199,17 @@ export default function IntegrationsPanel() {
                     {integration.description}
                   </span>
                 )}
-                {integration.id === 'github' && githubLogin && !(values.GITHUB_TOKEN ?? '').trim() ? (
-                  <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-green-500/20 text-green-400">
-                    Signed in
-                  </span>
+                {integration.id === 'github' ? (
+                  // Connected through a token or the web sign-in; there is nothing else to fill in.
+                  (values.GITHUB_TOKEN ?? '').trim() || githubLogin ? (
+                    <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-green-500/20 text-green-400">
+                      {(values.GITHUB_TOKEN ?? '').trim() ? 'Token set' : 'Signed in'}
+                    </span>
+                  ) : (
+                    <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/20 text-red-400">
+                      Not connected
+                    </span>
+                  )
                 ) : (
                   <span
                     className={`ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold ${
@@ -233,8 +243,17 @@ export default function IntegrationsPanel() {
 
                   {integration.id === 'github' && (
                     <GitHubWebLogin
-                      onChange={(signedIn) => {
-                        if (!signedIn) return;
+                      refreshKey={githubRefresh}
+                      onChange={(signedIn, what) => {
+                        // The old result no longer describes the connection.
+                        setTestResults((p) => ({ ...p, [integration.id]: null }));
+                        if (what === 'token') {
+                          setValues((p) => ({ ...p, GITHUB_TOKEN: '' }));
+                          setDrafts((p) => ({ ...p, GITHUB_TOKEN: '' }));
+                          setMessages((p) => ({ ...p, [integration.id]: { type: 'success', text: 'The access token was removed.' } }));
+                          return;
+                        }
+                        if (what !== 'sign-in' || !signedIn) return;
                         fetch('/api/admin/integrations/github-login', { credentials: 'include', cache: 'no-store' })
                           .then((r) => (r.ok ? r.json() : null))
                           .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
@@ -351,6 +370,24 @@ interface FieldGroupProps {
 }
 
 function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal }: FieldGroupProps) {
+  // Secret fields are text inputs masked with CSS, not type="password". A
+  // password field makes the browser treat the card as a login form and fill
+  // the admin's own email and password into it; on 2026-12-25 that put a login
+  // into the GitHub card and it was saved. Browsers without the CSS mask fall
+  // back to a password field that asks not to be filled.
+  const [cssMask] = useState(
+    () => typeof CSS === 'undefined' || !CSS.supports || CSS.supports('-webkit-text-security', 'disc'),
+  );
+  // Asks browsers and password managers to leave these fields alone.
+  const noAutofill = {
+    autoCorrect: 'off',
+    autoCapitalize: 'off',
+    spellCheck: false,
+    'data-1p-ignore': 'true',
+    'data-lpignore': 'true',
+    'data-bwignore': 'true',
+    'data-form-type': 'other',
+  } as const;
   // Cluster fields by `group` while preserving original order. Fields with no
   // group fall under an unnamed bucket rendered first if present.
   const groups: Array<{ name: string | null; fields: IntegrationField[] }> = [];
@@ -380,7 +417,8 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
               const isRevealed = revealed[field.envVar] ?? false;
               const draft = drafts[field.envVar] ?? '';
               const stored = (values[field.envVar] ?? '').trim() !== '';
-              const inputType = isSecret && !isRevealed ? 'password' : 'text';
+              const masked = isSecret && !isRevealed;
+              const inputType = masked && !cssMask ? 'password' : 'text';
               const inputId = `integration-field-${field.envVar}`;
 
               return (
@@ -393,6 +431,10 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                     {stored ? (
                       <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-green-500/20 text-green-400 flex items-center gap-1">
                         <FaCheckCircle aria-hidden="true" /> SET
+                      </span>
+                    ) : field.optional ? (
+                      <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-dark-lighter text-text-muted">
+                        OPTIONAL
                       </span>
                     ) : (
                       <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-red-500/20 text-red-400 flex items-center gap-1">
@@ -407,6 +449,8 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                       value={draft}
                       onChange={(e) => onChange(field.envVar, e.target.value)}
                       placeholder={field.example || ''}
+                      autoComplete="off"
+                      {...noAutofill}
                       rows={4}
                       className="w-full px-2.5 py-1.5 bg-dark-lighter border border-dark-border rounded-md text-text-primary focus:border-cyber-cyan focus:outline-none font-mono text-xs"
                     />
@@ -415,10 +459,15 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                       <input
                         id={inputId}
                         type={inputType}
+                        name={`setting-${field.envVar.toLowerCase()}`}
                         value={draft}
                         onChange={(e) => onChange(field.envVar, e.target.value)}
                         placeholder={field.example || ''}
-                        className="w-full px-2.5 py-1.5 text-sm bg-dark-lighter border border-dark-border rounded-md text-text-primary focus:border-cyber-cyan focus:outline-none pr-9"
+                        autoComplete={inputType === 'password' ? 'new-password' : 'off'}
+                        {...noAutofill}
+                        className={`w-full px-2.5 py-1.5 text-sm bg-dark-lighter border border-dark-border rounded-md text-text-primary focus:border-cyber-cyan focus:outline-none pr-9${
+                          masked && cssMask ? ' adm-secret-mask' : ''
+                        }`}
                       />
                       {isSecret && (
                         <button

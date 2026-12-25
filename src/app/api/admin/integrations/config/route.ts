@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@adminpanel/lib/auth/config';
 import { getSecret, setSecrets } from '@adminpanel/lib/env';
-import { MANAGED_SECRET_KEYS } from '@adminpanel/lib/integrations';
+import { INTEGRATION_FIELDS, MANAGED_SECRET_KEYS } from '@adminpanel/lib/integrations';
 
 const MAX_VALUE_LEN = 16 * 1024;
 
@@ -60,6 +60,14 @@ export async function POST(request: NextRequest) {
     }
     // Empty string => skip (don't clear). Use the dedicated DELETE flow if/when added.
     if (raw.trim() === '') continue;
+    // A value of the wrong shape is refused, and nothing in the request is saved.
+    const field = INTEGRATION_FIELDS.get(key);
+    if (field?.pattern && !new RegExp(field.pattern).test(raw.trim())) {
+      return NextResponse.json(
+        { error: `${field.label}: ${field.patternHint || 'that value does not look right. Nothing was saved.'}` },
+        { status: 400 },
+      );
+    }
     updates[key] = raw;
   }
 

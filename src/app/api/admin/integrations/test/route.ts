@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import nodemailer from 'nodemailer';
 import { getSecret } from '@adminpanel/lib/env';
-import { checkoutRepo, getGitHubLoginStatus, ghApi } from '@adminpanel/lib/github-login';
+import { BRANCH_RE, DEFAULT_BRANCH, checkoutRepo, getGitHubLoginStatus, ghApi } from '@adminpanel/lib/github-login';
 
 interface Check {
   name: string;
@@ -538,8 +538,9 @@ async function testBuffer(): Promise<TestResult> {
 
 async function testGitHub(): Promise<TestResult> {
   const token = getSecret('GITHUB_TOKEN');
-  const repo = (getSecret('GITHUB_REPO') || '').trim() || (await checkoutRepo());
-  const branch = (getSecret('GITHUB_BRANCH') || 'main').trim();
+  // The repository is the server checkout's own remote; the branch is the one chosen on the card.
+  const repo = await checkoutRepo();
+  const branch = (getSecret('GITHUB_BRANCH') || DEFAULT_BRANCH).trim();
 
   // With a token: GitHub's API with that token. Without one: the server's web
   // sign-in (GitHub CLI), which is also what git uses for Updates & rollbacks.
@@ -574,7 +575,10 @@ async function testGitHub(): Promise<TestResult> {
   }
 
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
-    return { ok: false, summary: 'Repository not set', checks: [how, fail('Repository', 'Set Repository as owner/name')] };
+    return { ok: false, summary: 'No repository', checks: [how, fail('Repository', 'The code on this server is not a GitHub checkout')] };
+  }
+  if (!BRANCH_RE.test(branch)) {
+    return { ok: false, summary: 'Branch not valid', checks: [how, fail('Branch', `"${branch}" is not a branch name: choose the branch on the card`)] };
   }
   try {
     const r = await gh(`/repos/${repo}`);
