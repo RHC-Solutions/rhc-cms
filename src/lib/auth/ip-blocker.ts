@@ -29,7 +29,9 @@ function saveBlockedIPs(ips: BlockedIP[]) {
   try {
     fs.writeFileSync(BLOCKED_IPS_FILE, JSON.stringify(ips, null, 2));
     // Owner+group only — default umask leaves it world-readable on the shared host.
-    fs.chmodSync(BLOCKED_IPS_FILE, 0o660);
+    // Only the file's owner may change its mode. Where another account in the
+    // group created the file, the save above still works and this is refused.
+    try { fs.chmodSync(BLOCKED_IPS_FILE, 0o660); } catch { /* not the owner */ }
   } catch (error) {
     console.error('[IPBlocker] Error saving blocked IPs:', error);
   }
