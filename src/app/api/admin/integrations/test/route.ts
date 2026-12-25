@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import nodemailer from 'nodemailer';
 import { getSecret } from '@adminpanel/lib/env';
+import { checkoutRepo, getGitHubLoginStatus, ghApi } from '@adminpanel/lib/github-login';
 
 interface Check {
   name: string;
@@ -537,37 +538,60 @@ async function testBuffer(): Promise<TestResult> {
 
 async function testGitHub(): Promise<TestResult> {
   const token = getSecret('GITHUB_TOKEN');
-  const repo = (getSecret('GITHUB_REPO') || '').trim();
+  const repo = (getSecret('GITHUB_REPO') || '').trim() || (await checkoutRepo());
   const branch = (getSecret('GITHUB_BRANCH') || 'main').trim();
-  if (!token) {
-    return { ok: false, summary: 'Not configured', checks: [fail('Token', 'GITHUB_TOKEN not set (the server\'s own git login is used meanwhile)')] };
-  }
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
-    return { ok: false, summary: 'Repository not set', checks: [fail('Repository', 'Set Repository as owner/name')] };
-  }
-  const gh = async (url: string) => {
-    const res = await fetch(`https://api.github.com${url}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'rhc-admin' },
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    const data = await res.json().catch(() => ({}));
-    return { res, data };
-  };
-  try {
-    const { res, data } = await gh(`/repos/${repo}`);
-    if (!res.ok) {
-      return { ok: false, summary: res.status === 404 ? 'Repository not found, or the token has no access to it' : 'GitHub rejected the token', checks: [fail('Repository', data?.message || `HTTP ${res.status}`)] };
+
+  // With a token: GitHub's API with that token. Without one: the server's web
+  // sign-in (GitHub CLI), which is also what git uses for Updates & rollbacks.
+  let how: Check;
+  let gh: (url: string) => Promise<{ ok: boolean; status: number; data: any }>;
+  if (token) {
+    how = ok('Access', 'Access token');
+    gh = async (url) => {
+      const res = await fetch(`https://api.github.com${url}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'rhc-admin' },
+        signal: AbortSignal.timeout(TIMEOUT),
+      });
+      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+    };
+  } else {
+    const login = await getGitHubLoginStatus(true);
+    if (!login.available) {
+      return { ok: false, summary: 'Not configured', checks: [fail('Access', 'No access token, and the GitHub CLI (gh) is not installed on this server for the web sign-in')] };
     }
-    const canPush = !!data?.permissions?.push;
+    if (!login.signedIn) {
+      return { ok: false, summary: 'Not signed in', checks: [fail('Access', 'Sign in with GitHub above, or set an access token')] };
+    }
+    how = ok('Access', `Web sign-in as ${login.login}`);
+    gh = async (url) => {
+      try {
+        return { ok: true, status: 200, data: await ghApi(url.replace(/^\//, '')) };
+      } catch (e: any) {
+        const message = e?.message || 'Failed';
+        return { ok: false, status: /not found/i.test(message) ? 404 : 0, data: { message } };
+      }
+    };
+  }
+
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    return { ok: false, summary: 'Repository not set', checks: [how, fail('Repository', 'Set Repository as owner/name')] };
+  }
+  try {
+    const r = await gh(`/repos/${repo}`);
+    if (!r.ok) {
+      return { ok: false, summary: r.status === 404 ? 'Repository not found, or no access to it' : 'GitHub refused the request', checks: [how, fail('Repository', r.data?.message || `HTTP ${r.status}`)] };
+    }
+    const canPush = !!r.data?.permissions?.push;
     const b = await gh(`/repos/${repo}/branches/${encodeURIComponent(branch)}`);
     const checks: Check[] = [
-      ok('Repository', `${data.full_name} (${data.private ? 'private' : 'public'})`),
-      b.res.ok ? ok('Branch', `${branch} at ${String(b.data?.commit?.sha || '').slice(0, 8)}: ${b.data?.commit?.commit?.message?.split('\n')[0] || ''}`) : fail('Branch', `${branch}: ${b.data?.message || `HTTP ${b.res.status}`}`),
-      canPush ? ok('Write access', 'The token can push (needed for rollbacks)') : fail('Write access', 'Read-only: give the token Contents: Read and write'),
+      how,
+      ok('Repository', `${r.data.full_name} (${r.data.private ? 'private' : 'public'})`),
+      b.ok ? ok('Branch', `${branch} at ${String(b.data?.commit?.sha || '').slice(0, 8)}: ${b.data?.commit?.commit?.message?.split('\n')[0] || ''}`) : fail('Branch', `${branch}: ${b.data?.message || `HTTP ${b.status}`}`),
+      canPush ? ok('Write access', 'Can push (needed for rollbacks)') : fail('Write access', token ? 'Read-only: give the token Contents: Read and write' : 'Read-only: this account cannot push to the repository'),
     ];
-    return { ok: b.res.ok && canPush, summary: b.res.ok && canPush ? `Connected to ${data.full_name}` : 'Connected, but see below', checks };
+    return { ok: b.ok && canPush, summary: b.ok && canPush ? `Connected to ${r.data.full_name}` : 'Connected, but see below', checks };
   } catch (e: any) {
-    return { ok: false, summary: 'GitHub test failed', checks: [fail('Network', e?.message || 'Failed')] };
+    return { ok: false, summary: 'GitHub test failed', checks: [how, fail('Network', e?.message || 'Failed')] };
   }
 }
 
