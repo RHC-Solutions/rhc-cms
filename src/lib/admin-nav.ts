@@ -76,6 +76,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
     ],
   },
   { name: 'Social Autopilot', section: 'Growth', href: '/admin/buffer', iconName: 'FaBullhorn', roles: ['admin'], description: 'AI-generated social posts published via Buffer', keywords: ['social autopilot', 'buffer', 'posts', 'scheduling', 'ai', 'linkedin', 'facebook', 'publish', 'approval', 'campaign'] },
+  { name: 'eSIMs', section: 'Growth', href: '/admin/firsty', iconName: 'FaSimCard', roles: ['admin'], description: 'Order a Firsty eSIM for a customer and hand over the install code', keywords: ['esim', 'esims', 'firsty', 'sim', 'travel', 'data plan', 'package', 'activation code', 'qr', 'roaming'] },
   { name: 'Security Checks', section: 'Growth', href: '/admin/security-checks', iconName: 'FaShieldAlt', roles: ['admin'], description: 'Every website security check, report links, PDF/HTML downloads', keywords: ['security check', 'web check', 'webcheck', 'scan', 'report', 'grade', 'leads', 'pdf', 'cloudflare fix'] },
   { name: 'Cookie Settings', section: 'Site', href: '/admin/cookies', iconName: 'FaCookie', roles: ['admin', 'editor'], description: 'Manage cookie consent and tracking', keywords: ['cookies', 'consent', 'privacy', 'gdpr', 'tracking'] },
   { name: 'Cloudflare', section: 'Site', href: '/admin/cloudflare', iconName: 'FaCloud', roles: ['admin'], description: 'Cache, DNS, Turnstile, and WAF status (API token in Settings → Integrations)', keywords: ['cloudflare', 'cdn', 'cache', 'dns', 'turnstile', 'waf'],

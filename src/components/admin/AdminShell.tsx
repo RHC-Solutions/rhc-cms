@@ -15,7 +15,7 @@ import {
 import {
   FaHome, FaFileAlt, FaImages, FaUsers, FaCog, FaChartLine,
   FaBars, FaTimes, FaSignOutAlt, FaEdit, FaCookie, FaSearch, FaList, FaDatabase,
-  FaPalette, FaListAlt, FaCloud, FaChevronDown, FaTrash, FaSpinner, FaShieldAlt,
+  FaPalette, FaListAlt, FaCloud, FaChevronDown, FaTrash, FaSpinner, FaShieldAlt, FaSimCard,
   FaDesktop, FaBriefcase,
   FaPlug, FaBullhorn, FaRobot, FaSyncAlt, FaHistory, FaGoogle, FaGithub, FaStore, FaBoxOpen, FaShoppingCart, FaUserFriends,
   FaCalendarAlt, FaConciergeBell, FaCalendarCheck, FaClock, FaGift, FaLanguage, FaUser,
@@ -44,7 +44,7 @@ const NAV_ICONS: Record<string, IconType> = {
   FaHome, FaChartLine, FaCog, FaFileAlt, FaBullhorn, FaDesktop, FaStore, FaBoxOpen, FaShoppingCart,
   FaGift, FaUserFriends, FaCalendarAlt, FaCalendarCheck, FaConciergeBell, FaClock, FaImages,
   FaEdit, FaList, FaListAlt, FaPalette, FaLanguage, FaUsers, FaSearch, FaCookie, FaCloud,
-  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaHistory, FaUser, FaGoogle, FaGithub, FaBriefcase,
+  FaPlug, FaDatabase, FaRobot, FaSyncAlt, FaShieldAlt, FaSimCard, FaHistory, FaUser, FaGoogle, FaGithub, FaBriefcase,
 };
 
 interface AdminShellProps {

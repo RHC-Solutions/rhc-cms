@@ -536,6 +536,45 @@ async function testBuffer(): Promise<TestResult> {
   }
 }
 
+async function testFirsty(): Promise<TestResult> {
+  const clientId = getSecret('FIRSTY_CLIENT_ID').trim();
+  const clientSecret = getSecret('FIRSTY_CLIENT_SECRET').trim();
+  const live = getSecret('FIRSTY_MODE').trim().toLowerCase() === 'live';
+  if (!clientId || !clientSecret) {
+    return { ok: false, summary: 'Firsty is not set up', checks: [fail('Credentials', 'Add the client ID and the client secret.')] };
+  }
+  // Fixed hosts: the environment picks one, nothing typed is ever used as a URL.
+  const base = live ? 'https://connect.firsty.app/api/v3' : 'https://connect.test.firsty.app/api/v3';
+  const checks: Check[] = [ok('Environment', live ? 'Live' : 'Test')];
+  try {
+    const auth = await fetch(`${base}/auth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const tokenBody: any = await auth.json().catch(() => ({}));
+    if (!auth.ok || !tokenBody?.access_token) {
+      const why = auth.status === 401
+        ? `Firsty did not accept the client ID and secret for ${live ? 'Live' : 'Test'}. Test credentials only work in Test.`
+        : String((Array.isArray(tokenBody?.errors) && tokenBody.errors.map((x: any) => x?.detail).filter(Boolean).join('; ')) || tokenBody?.detail || tokenBody?.title || `HTTP ${auth.status}`);
+      return { ok: false, summary: 'Firsty sign-in failed', checks: [...checks, fail('Sign-in', why)] };
+    }
+    checks.push(ok('Sign-in', 'Client ID and secret accepted'));
+    const cat = await fetch(`${base}/catalog/esim-variants`, {
+      headers: { Authorization: `Bearer ${tokenBody.access_token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const catBody: any = await cat.json().catch(() => ({}));
+    if (!cat.ok) return { ok: false, summary: 'Firsty catalogue failed', checks: [...checks, fail('Catalogue', String(catBody?.detail || catBody?.title || `HTTP ${cat.status}`))] };
+    const names = (Array.isArray(catBody?.data) ? catBody.data : []).map((v: any) => String(v?.esimVariant || '')).filter(Boolean);
+    checks.push(ok('Catalogue', names.length ? `eSIM types: ${names.join(', ')}` : 'No eSIM types listed'));
+    return { ok: true, summary: `Firsty connected (${live ? 'Live' : 'Test'})`, checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'Firsty test failed', checks: [...checks, fail('Network', e?.message || 'Failed')] };
+  }
+}
+
 async function testGitHub(): Promise<TestResult> {
   const token = getSecret('GITHUB_TOKEN');
   // The repository is the server checkout's own remote; the branch is the one chosen on the card.
@@ -612,6 +651,7 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   hubspot: testHubSpot,
   'buffer-social': testBuffer,
   github: testGitHub,
+  firsty: testFirsty,
 };
 
 export async function POST(request: NextRequest) {
