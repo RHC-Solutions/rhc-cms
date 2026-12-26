@@ -12,6 +12,7 @@ import {
   FaChevronRight,
   FaSpinner,
   FaFlask,
+  FaSearch,
 } from 'react-icons/fa';
 import { INTEGRATIONS, type Integration, type IntegrationField } from '@adminpanel/lib/integrations';
 import GitHubWebLogin from './GitHubWebLogin';
@@ -24,8 +25,41 @@ interface TestResult { ok: boolean; summary: string; checks: TestCheck[]; }
 
 const INTEGRATIONS_WITHOUT_TESTS = new Set(['misc', 'cloudflare']);
 
-export default function IntegrationsPanel() {
+type CardStatus = { tone: 'ok' | 'part' | 'none'; label: string };
+const STATUS_TONE: Record<CardStatus['tone'], string> = {
+  ok: 'bg-green-500/15 text-green-300',
+  part: 'bg-yellow-500/15 text-yellow-300',
+  none: 'bg-dark-lighter text-text-muted',
+};
+
+/** What a card's fields say about it. Optional fields don't hold a card back. */
+function cardStatus(integration: Integration, values: ValueMap): CardStatus {
+  const has = (f: IntegrationField) => (values[f.envVar] ?? '').trim() !== '';
+  const required = integration.fields.filter((f) => !f.optional);
+  const counted = required.length ? required : integration.fields;
+  const filled = counted.filter(has).length;
+  if (counted.length > 0 && filled === counted.length) return { tone: 'ok', label: 'Filled in' };
+  if (!integration.fields.some(has)) return { tone: 'none', label: 'Not set up' };
+  return { tone: 'part', label: `${filled} of ${counted.length} filled in` };
+}
+
+/** The server's JSON answer, or null when it sent something else (a proxy's error page, say). */
+async function readJson(res: Response): Promise<any> {
+  try {
+    return JSON.parse(await res.text());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `open` is an integration id (or one of its setting names): that card starts
+ * open and scrolled into view, so search results and links can point at one card.
+ */
+export default function IntegrationsPanel({ open = '' }: { open?: string } = {}) {
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [query, setQuery] = useState('');
   const [values, setValues] = useState<ValueMap>({});
   const [drafts, setDrafts] = useState<ValueMap>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -46,8 +80,10 @@ export default function IntegrationsPanel() {
       const data = await res.json();
       setValues(data.values || {});
       setDrafts(data.values || {});
+      setLoadFailed(false);
     } catch (err) {
       console.error('[Integrations] Failed to load config:', err);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -63,6 +99,25 @@ export default function IntegrationsPanel() {
       .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (loading || !open) return;
+    const target = INTEGRATIONS.find((i) => i.id === open || i.fields.some((f) => f.envVar === open));
+    if (!target) return;
+    setExpanded((p) => ({ ...p, [target.id]: true }));
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(`integration-${target.id}`)?.scrollIntoView({ block: 'start' }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [loading, open]);
+
+  // A field counts as changed when something was typed that differs from what is
+  // stored. An emptied field is not a change: saved values are replaced, not removed.
+  const isChanged = (integration: Integration) =>
+    integration.fields.some((f) => {
+      const draft = (drafts[f.envVar] ?? '').trim();
+      return draft !== '' && draft !== (values[f.envVar] ?? '');
+    });
 
   const toggleExpanded = (id: string) =>
     setExpanded((p) => ({ ...p, [id]: !p[id] }));
@@ -104,9 +159,10 @@ export default function IntegrationsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ values: updates }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await readJson(res);
+      if (res.ok && data?.success) {
         setValues((p) => ({ ...p, ...updates }));
+        setDrafts((p) => ({ ...p, ...updates }));
         setMessages((p) => ({
           ...p,
           [integration.id]: { type: 'success', text: data.message || 'Saved.' },
@@ -115,13 +171,18 @@ export default function IntegrationsPanel() {
       } else {
         setMessages((p) => ({
           ...p,
-          [integration.id]: { type: 'error', text: data.error || 'Save failed' },
+          [integration.id]: {
+            type: 'error',
+            text: data?.error
+              ? `Not saved: ${data.error}`
+              : `Not saved: the server answered ${res.status} without a reason. Nothing was changed.`,
+          },
         }));
       }
     } catch (err: any) {
       setMessages((p) => ({
         ...p,
-        [integration.id]: { type: 'error', text: err?.message || 'Network error' },
+        [integration.id]: { type: 'error', text: 'Not saved: the request did not reach the server. Check the connection and try again.' },
       }));
     } finally {
       setSaving((p) => ({ ...p, [integration.id]: false }));
@@ -138,14 +199,18 @@ export default function IntegrationsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ integrationId: integration.id }),
       });
-      const data: TestResult = await res.json();
-      setTestResults((p) => ({ ...p, [integration.id]: data }));
-    } catch (err: any) {
+      const data = await readJson(res);
+      const result: TestResult =
+        data && typeof data.summary === 'string'
+          ? { ok: !!data.ok, summary: data.summary, checks: Array.isArray(data.checks) ? data.checks : [] }
+          : { ok: false, summary: data?.error || `The test did not run: the server answered ${res.status}.`, checks: [] };
+      setTestResults((p) => ({ ...p, [integration.id]: result }));
+    } catch {
       setTestResults((p) => ({
         ...p,
         [integration.id]: {
           ok: false,
-          summary: err?.message || 'Network error',
+          summary: 'The test did not run: the request did not reach the server.',
           checks: [],
         },
       }));
@@ -162,31 +227,66 @@ export default function IntegrationsPanel() {
     );
   }
 
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? INTEGRATIONS.filter((i) =>
+        [i.name, i.id, i.description, ...i.fields.flatMap((f) => [f.label, f.envVar])]
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      )
+    : INTEGRATIONS;
+
   return (
     <>
       <div className="mb-4">
         <h2 className="heading-md">Integrations</h2>
         <p className="text-text-secondary text-sm mt-1">
-          Manage server-side credentials for third-party services. Saved values are stored in the site database
-          and take effect immediately — no <code>pm2 restart</code> required.
+          Keys and sign-in details for the services this site works with. They are kept in the site database
+          and take effect as soon as they are saved.
         </p>
       </div>
 
-      <div className="rounded-lg border border-dark-border bg-dark-card divide-y divide-dark-border overflow-hidden">
-        {INTEGRATIONS.map((integration) => {
+      {loadFailed && (
+        <div role="alert" className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          The saved values could not be loaded, so every card looks empty. Reload the page before changing anything.
+        </div>
+      )}
+
+      <div className="relative mb-3">
+        <FaSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-text-muted" aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Find a service or setting"
+          aria-label="Find a service or setting"
+          autoComplete="off"
+          className="input min-h-[44px] !pl-9 sm:max-w-sm"
+        />
+      </div>
+
+      {shown.length === 0 && (
+        <p className="rounded-lg border border-dark-border bg-dark-card px-4 py-6 text-center text-sm text-text-muted">
+          Nothing matches “{query.trim()}”.
+        </p>
+      )}
+
+      <div className={`rounded-lg border border-dark-border bg-dark-card divide-y divide-dark-border overflow-hidden ${shown.length === 0 ? 'hidden' : ''}`}>
+        {shown.map((integration) => {
           const isOpen = expanded[integration.id] ?? false;
-          const filled = integration.fields.filter((f) => (values[f.envVar] ?? '').trim() !== '').length;
-          const total = integration.fields.length;
+          const status = cardStatus(integration, values);
+          const changed = isChanged(integration);
           const msg = messages[integration.id];
 
           return (
-            <div key={integration.id}>
+            <div key={integration.id} id={`integration-${integration.id}`} className="scroll-mt-20">
               <button
                 type="button"
                 onClick={() => toggleExpanded(integration.id)}
                 aria-expanded={isOpen}
-                title={integration.description}
-                className={`w-full px-4 py-2.5 flex items-center gap-3 hover:bg-dark-lighter transition-colors text-left ${
+                aria-controls={`integration-${integration.id}-body`}
+                className={`w-full min-h-[48px] px-4 py-2.5 flex items-center gap-3 hover:bg-dark-lighter transition-colors text-left ${
                   isOpen ? 'bg-dark-lighter' : ''
                 }`}
               >
@@ -202,31 +302,23 @@ export default function IntegrationsPanel() {
                 {integration.id === 'github' ? (
                   // Connected through a token or the web sign-in; there is nothing else to fill in.
                   (values.GITHUB_TOKEN ?? '').trim() || githubLogin ? (
-                    <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-green-500/20 text-green-400">
-                      {(values.GITHUB_TOKEN ?? '').trim() ? 'Token set' : 'Signed in'}
+                    <span className={`ml-auto shrink-0 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_TONE.ok}`}>
+                      {(values.GITHUB_TOKEN ?? '').trim() ? 'Token saved' : 'Signed in'}
                     </span>
                   ) : (
-                    <span className="ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/20 text-red-400">
+                    <span className={`ml-auto shrink-0 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_TONE.none}`}>
                       Not connected
                     </span>
                   )
                 ) : (
-                  <span
-                    className={`ml-auto shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold ${
-                      filled === total && total > 0
-                        ? 'bg-green-500/20 text-green-400'
-                        : filled === 0
-                        ? 'bg-red-500/20 text-red-400'
-                        : 'bg-yellow-500/20 text-yellow-400'
-                    }`}
-                  >
-                    {filled} / {total} set
+                  <span className={`ml-auto shrink-0 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_TONE[status.tone]}`}>
+                    {status.label}
                   </span>
                 )}
               </button>
 
               {isOpen && (
-                <div className="px-4 pt-3 pb-4 border-t border-dark-border">
+                <div id={`integration-${integration.id}-body`} className="px-4 pt-3 pb-4 border-t border-dark-border">
                   <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-text-muted">
                     <p className="flex-1 min-w-[16rem]">{integration.description}</p>
                     {integration.dashboardLink && (
@@ -274,13 +366,17 @@ export default function IntegrationsPanel() {
 
                   {msg && (
                     <div
-                      className={`mt-3 px-3 py-2 rounded text-sm ${
+                      role={msg.type === 'error' ? 'alert' : 'status'}
+                      className={`mt-3 flex items-start gap-2 rounded border px-3 py-2 text-sm ${
                         msg.type === 'success'
-                          ? 'bg-green-500/20 text-green-400'
-                          : 'bg-red-500/20 text-red-400'
+                          ? 'border-green-500/30 bg-green-500/10 text-green-300'
+                          : 'border-red-500/30 bg-red-500/10 text-red-300'
                       }`}
                     >
-                      {msg.text}
+                      <span className="mt-0.5 shrink-0">
+                        {msg.type === 'success' ? <FaCheckCircle aria-hidden="true" /> : <FaTimesCircle aria-hidden="true" />}
+                      </span>
+                      <span className="min-w-0 break-words">{msg.text}</span>
                     </div>
                   )}
 
@@ -288,14 +384,19 @@ export default function IntegrationsPanel() {
                     <TestResultPanel result={testResults[integration.id]!} />
                   )}
 
-                  <div className="mt-3 flex justify-end gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                    {changed && (
+                      <p className="basis-full text-sm text-yellow-300 sm:mr-auto sm:basis-auto">
+                        Unsaved changes.
+                        {!INTEGRATIONS_WITHOUT_TESTS.has(integration.id) && ' Save them before testing.'}
+                      </p>
+                    )}
                     {!INTEGRATIONS_WITHOUT_TESTS.has(integration.id) && (
                       <button
                         type="button"
                         onClick={() => handleTest(integration)}
-                        disabled={testing[integration.id] || saving[integration.id]}
-                        title="Run a live test against the saved credentials"
-                        className="btn-secondary px-3 py-1.5"
+                        disabled={testing[integration.id] || saving[integration.id] || changed}
+                        className="btn-secondary min-h-[44px] flex-1 sm:min-h-0 sm:flex-none"
                       >
                         {testing[integration.id] ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaFlask aria-hidden="true" />}
                         {testing[integration.id] ? 'Testing…' : 'Test connection'}
@@ -304,8 +405,8 @@ export default function IntegrationsPanel() {
                     <button
                       type="button"
                       onClick={() => handleSave(integration)}
-                      disabled={saving[integration.id]}
-                      className="btn-primary px-3 py-1.5"
+                      disabled={saving[integration.id] || !changed}
+                      className="btn-primary min-h-[44px] flex-1 sm:min-h-0 sm:flex-none"
                     >
                       {saving[integration.id] ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaSave aria-hidden="true" />}
                       {saving[integration.id] ? 'Saving…' : 'Save'}
@@ -423,22 +524,22 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
 
               return (
                 <div key={field.envVar} className={isLong ? 'md:col-span-2' : undefined}>
-                  <label htmlFor={inputId} className="flex items-center justify-between gap-2 text-xs font-medium text-text-secondary mb-1">
-                    <span className="min-w-0 break-words">
-                      {field.label}{' '}
-                      <code className="text-xs text-text-muted">{field.envVar}</code>
+                  <label htmlFor={inputId} className="flex items-start justify-between gap-2 text-sm font-medium text-text-primary mb-1.5">
+                    <span className="min-w-0">
+                      {field.label}
+                      <code className="block break-all text-xs font-normal text-text-muted">{field.envVar}</code>
                     </span>
                     {stored ? (
-                      <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-green-500/20 text-green-400 flex items-center gap-1">
-                        <FaCheckCircle aria-hidden="true" /> SET
+                      <span className="shrink-0 px-1.5 py-px rounded text-xs font-semibold bg-green-500/15 text-green-300 flex items-center gap-1">
+                        <FaCheckCircle aria-hidden="true" /> Saved
                       </span>
                     ) : field.optional ? (
-                      <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-dark-lighter text-text-muted">
-                        OPTIONAL
+                      <span className="shrink-0 px-1.5 py-px rounded text-xs font-medium bg-dark-lighter text-text-muted">
+                        Optional
                       </span>
                     ) : (
-                      <span className="shrink-0 px-1.5 py-px rounded text-[10px] font-semibold bg-red-500/20 text-red-400 flex items-center gap-1">
-                        <FaTimesCircle aria-hidden="true" /> EMPTY
+                      <span className="shrink-0 px-1.5 py-px rounded text-xs font-medium bg-yellow-500/15 text-yellow-300">
+                        Required
                       </span>
                     )}
                   </label>
@@ -452,7 +553,8 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                       autoComplete="off"
                       {...noAutofill}
                       rows={4}
-                      className="w-full px-2.5 py-1.5 bg-dark-lighter border border-dark-border rounded-md text-text-primary focus:border-cyber-cyan focus:outline-none font-mono text-xs"
+                      aria-describedby={field.description ? `${inputId}-hint` : undefined}
+                      className="input font-mono"
                     />
                   ) : (
                     <div className="relative">
@@ -465,16 +567,16 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                         placeholder={field.example || ''}
                         autoComplete={inputType === 'password' ? 'new-password' : 'off'}
                         {...noAutofill}
-                        className={`w-full px-2.5 py-1.5 text-sm bg-dark-lighter border border-dark-border rounded-md text-text-primary focus:border-cyber-cyan focus:outline-none pr-9${
-                          masked && cssMask ? ' adm-secret-mask' : ''
-                        }`}
+                        aria-describedby={field.description ? `${inputId}-hint` : undefined}
+                        className={`input min-h-[44px]${isSecret ? ' !pr-11' : ''}${masked && cssMask ? ' adm-secret-mask' : ''}`}
                       />
                       {isSecret && (
                         <button
                           type="button"
                           onClick={() => onToggleReveal(field.envVar)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-text-muted hover:text-cyber-cyan"
-                          aria-label={isRevealed ? 'Hide value' : 'Reveal value'}
+                          className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-sm text-text-muted hover:text-cyber-cyan"
+                          aria-label={isRevealed ? `Hide ${field.label}` : `Show ${field.label}`}
+                          aria-pressed={isRevealed}
                         >
                           {isRevealed ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
                         </button>
@@ -483,7 +585,7 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                   )}
 
                   {field.description && (
-                    <p className="text-text-muted text-xs mt-0.5">{field.description}</p>
+                    <p id={`${inputId}-hint`} className="text-text-muted text-xs mt-1">{field.description}</p>
                   )}
                 </div>
               );

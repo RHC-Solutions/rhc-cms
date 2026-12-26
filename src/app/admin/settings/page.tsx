@@ -1,207 +1,186 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import AdminShell from "@adminpanel/components/admin/AdminShell";
 import IntegrationsPanel from "@adminpanel/components/admin/IntegrationsPanel";
-import { FaCheckCircle, FaCog, FaEnvelope, FaExclamationTriangle, FaGlobe, FaShieldAlt } from "react-icons/fa";
-import { useToast } from "@adminpanel/components/admin/Toast";
-import { TIMEZONES, getGeoTimezone } from "@adminpanel/lib/timezones";
+import {
+  FaCheckCircle,
+  FaChevronRight,
+  FaCloud,
+  FaDatabase,
+  FaExclamationTriangle,
+  FaHistory,
+  FaSave,
+  FaSlidersH,
+  FaSpinner,
+} from "react-icons/fa";
 
 type SettingsTab = "general" | "integrations" | "advanced";
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: "general", label: "General" },
+  { id: "integrations", label: "Integrations" },
+  { id: "advanced", label: "Advanced" },
+];
+const isTab = (v: string | null): v is SettingsTab => v === "general" || v === "integrations" || v === "advanced";
 
-type SocialLink = { platform: string; url: string };
-type Settings = {
+// What this form edits. Everything else in the settings document (page copy,
+// navigation, footer, branding, backups) has its own screen and is never sent
+// from here, so saving this form cannot overwrite it.
+type GeneralForm = {
   siteName: string;
   tagline: string;
-  siteUrl?: string;
-  bookingUrl?: string;
-  contact: {
-    email?: string;
-    phone?: string;
-    address?: string;
-    telegram?: string;
-  };
-  footer?: {
-    socialLinks?: SocialLink[];
-  };
-  regional?: {
-    timezone?: string;
-    dateFormat?: string;
-    language?: string;
-  };
-  // Homepage / brand copy consumed by the bespoke home page (src/app/page.tsx).
-  brand?: {
-    valueProp?: string;
-    yearsHeadlineNumber?: string;
-    ctaSection?: {
-      headingLead?: string;
-      headingHighlight?: string;
-      headingTrailing?: string;
-      description?: string;
-    };
-  };
-  stats?: {
-    projects?: string;
-    projectsLabel?: string;
-    industries?: string;
-    industriesLabel?: string;
-    satisfaction?: string;
-    satisfactionLabel?: string;
-  };
-  // Bespoke home-page copy (src/app/page.tsx + HomeHero).
-  homeContent?: {
-    hero?: { eyebrow?: string; headline?: string; highlight?: string };
-    industriesLabel?: string;
-    industries?: string[];
-  };
-  // Bespoke contact-page copy (src/app/contact/page.tsx).
-  contactContent?: {
-    hero?: { eyebrow?: string; headline?: string; highlight?: string; lead?: string };
-    expect?: { eyebrow?: string; heading?: string; highlight?: string; subcopy?: string; steps?: { title?: string; desc?: string }[] };
-    about?: { eyebrow?: string; heading?: string; highlight?: string; paragraphs?: string[]; checklistHeading?: string; checklist?: string[] };
-  };
+  siteUrl: string;
+  email: string;
+  phone: string;
+  telegram: string;
+  address: string;
 };
+type FieldErrors = Partial<Record<keyof GeneralForm, string>>;
+
+const EMPTY: GeneralForm = { siteName: "", tagline: "", siteUrl: "", email: "", phone: "", telegram: "", address: "" };
+
+function toForm(data: Record<string, any>): GeneralForm {
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    siteName: str(data.siteName),
+    tagline: str(data.tagline),
+    siteUrl: str(data.siteUrl),
+    email: str(data.contact?.email),
+    phone: str(data.contact?.phone),
+    telegram: str(data.contact?.telegram),
+    address: str(data.contact?.address),
+  };
+}
+
+function validate(form: GeneralForm): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!form.siteName.trim()) errors.siteName = "Enter the site name.";
+  const url = form.siteUrl.trim();
+  if (url) {
+    let ok = false;
+    try {
+      ok = /^https?:$/.test(new URL(url).protocol);
+    } catch {}
+    if (!ok) errors.siteUrl = "Enter a full address that starts with https://";
+  }
+  const email = form.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Enter an email address like name@example.com";
+  return errors;
+}
 
 export default function SettingsPage() {
-  const { addToast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState<Settings | null>(null);
-  // Full settings document, for read-only status the form doesn't edit (backup scheduler).
-  const [raw, setRaw] = useState<Record<string, any>>({});
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
-
-  useEffect(() => {
-    fetchSettings();
-    // Deep-link support: /admin/settings?tab=integrations (used by the redirects
-    // from the old /admin/integrations, /admin/analytics/setup, /admin/cloudflare/setup).
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "integrations" || t === "advanced") setActiveTab(t);
-  }, []);
-
-  const fetchSettings = async () => {
-    try {
-      const res = await fetch("/api/cms/settings", {
-        credentials: "include",
-
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setRaw(data || {});
-      const social = (data.footer?.socialLinks || []) as SocialLink[];
-
-      // Get default timezone from geo IP if not set
-      let timezone = data.regional?.timezone;
-      if (!timezone) {
-        timezone = await getGeoTimezone();
+  // useSearchParams needs a Suspense boundary above it.
+  return (
+    <Suspense
+      fallback={
+        <AdminShell title="Settings">
+          <p className="text-sm text-text-secondary">Loading settings…</p>
+        </AdminShell>
       }
+    >
+      <SettingsScreen />
+    </Suspense>
+  );
+}
 
-      setForm({
-        siteName: data.siteName || "",
-        tagline: data.tagline || "",
-        siteUrl: data.siteUrl || "https://example.com",
-        bookingUrl: data.bookingUrl || "",
-        contact: {
-          email: data.contact?.email || "",
-          phone: data.contact?.phone || "",
-          address: data.contact?.address || "",
-          telegram: data.contact?.telegram || "",
-        },
-        footer: {
-          socialLinks: social,
-        },
-        regional: {
-          timezone: timezone,
-          dateFormat: data.regional?.dateFormat || "MM/DD/YYYY",
-          language: data.regional?.language || "en-US",
-        },
-        brand: {
-          valueProp: data.brand?.valueProp || "",
-          yearsHeadlineNumber: data.brand?.yearsHeadlineNumber || "",
-          ctaSection: {
-            headingLead: data.brand?.ctaSection?.headingLead || "",
-            headingHighlight: data.brand?.ctaSection?.headingHighlight || "",
-            headingTrailing: data.brand?.ctaSection?.headingTrailing || "",
-            description: data.brand?.ctaSection?.description || "",
-          },
-        },
-        stats: {
-          projects: data.stats?.projects || "",
-          projectsLabel: data.stats?.projectsLabel || "",
-          industries: data.stats?.industries || "",
-          industriesLabel: data.stats?.industriesLabel || "",
-          satisfaction: data.stats?.satisfaction || "",
-          satisfactionLabel: data.stats?.satisfactionLabel || "",
-        },
-        homeContent: {
-          hero: {
-            eyebrow: data.homeContent?.hero?.eyebrow || "",
-            headline: data.homeContent?.hero?.headline || "",
-            highlight: data.homeContent?.hero?.highlight || "",
-          },
-          industriesLabel: data.homeContent?.industriesLabel || "",
-          industries: data.homeContent?.industries || [],
-        },
-        contactContent: {
-          hero: {
-            eyebrow: data.contactContent?.hero?.eyebrow || "",
-            headline: data.contactContent?.hero?.headline || "",
-            highlight: data.contactContent?.hero?.highlight || "",
-            lead: data.contactContent?.hero?.lead || "",
-          },
-          expect: {
-            eyebrow: data.contactContent?.expect?.eyebrow || "",
-            heading: data.contactContent?.expect?.heading || "",
-            highlight: data.contactContent?.expect?.highlight || "",
-            subcopy: data.contactContent?.expect?.subcopy || "",
-            steps: [0, 1, 2].map((i) => ({
-              title: data.contactContent?.expect?.steps?.[i]?.title || "",
-              desc: data.contactContent?.expect?.steps?.[i]?.desc || "",
-            })),
-          },
-          about: {
-            eyebrow: data.contactContent?.about?.eyebrow || "",
-            heading: data.contactContent?.about?.heading || "",
-            highlight: data.contactContent?.about?.highlight || "",
-            paragraphs: data.contactContent?.about?.paragraphs || [],
-            checklistHeading: data.contactContent?.about?.checklistHeading || "",
-            checklist: data.contactContent?.about?.checklist || [],
-          },
-        },
-      });
+function SettingsScreen() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // The tab lives in the address (?tab=…): sidebar and search links land on the
+  // right tab, the browser's back button moves between tabs, and a reload stays put.
+  const tabParam = searchParams.get("tab");
+  const activeTab: SettingsTab = isTab(tabParam) ? tabParam : "general";
+  const openIntegration = searchParams.get("open") || "";
+  const selectTab = (id: SettingsTab) => {
+    router.push(id === "general" ? pathname : `${pathname}?tab=${id}`, { scroll: false });
+  };
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<GeneralForm>(EMPTY);
+  const [saved, setSaved] = useState<GeneralForm>(EMPTY);
+  // Full settings document: read-only status (backups) and the parts of
+  // `contact` this form does not show, which a save has to keep.
+  const [raw, setRaw] = useState<Record<string, any>>({});
+  const [errors, setErrors] = useState<FieldErrors>({});
+  // The result of the last save, shown in the save bar itself. (A toast would
+  // sit on top of that bar on a phone.)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const fetchSettings = useCallback(async () => {
+    setLoadError("");
+    try {
+      const res = await fetch("/api/cms/settings", { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) || {};
+      setRaw(data);
+      const next = toForm(data);
+      setForm(next);
+      setSaved(next);
+      setErrors({});
     } catch (e) {
       console.error("Failed to load settings", e);
+      setLoadError("The settings could not be loaded.");
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
+
+  const dirty = useMemo(
+    () => (Object.keys(form) as (keyof GeneralForm)[]).some((k) => form[k] !== saved[k]),
+    [form, saved],
+  );
+
+  // Closing or reloading the page with unsaved changes asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const set = (key: keyof GeneralForm, value: string) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setResult(null);
+    if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
   const handleSave = async () => {
-    if (!form) return;
+    const found = validate(form);
+    setErrors(found);
+    const firstBad = (Object.keys(found) as (keyof GeneralForm)[])[0];
+    if (firstBad) {
+      setResult({ ok: false, text: "Not saved: check the marked field." });
+      document.getElementById(`settings-${firstBad}`)?.focus();
+      return;
+    }
     setSaving(true);
+    setResult(null);
     try {
+      // The settings API replaces each top-level key it is sent, so `contact`
+      // goes back whole: what is stored plus the four fields edited here.
       const payload = {
-        siteName: form.siteName,
-        tagline: form.tagline,
-        siteUrl: form.siteUrl,
+        siteName: form.siteName.trim(),
+        tagline: form.tagline.trim(),
+        siteUrl: form.siteUrl.trim(),
         contact: {
-          email: form.contact?.email,
-          phone: form.contact?.phone,
-          address: form.contact?.address,
-          telegram: form.contact?.telegram,
+          ...(raw.contact && typeof raw.contact === "object" ? raw.contact : {}),
+          email: form.email.trim(),
+          phone: form.phone.trim(),
+          telegram: form.telegram.trim(),
+          address: form.address.trim(),
         },
-        footer: {
-          socialLinks: form.footer?.socialLinks || [],
-        },
-        regional: {
-          timezone: form.regional?.timezone,
-          dateFormat: form.regional?.dateFormat,
-          language: form.regional?.language,
-        },
-        // NOTE: homepage/contact copy (brand/stats/homeContent/contactContent/
-        // bookingUrl) is edited in the Pages editor (SiteCopyEditor) now, so this
-        // payload intentionally does NOT include it — saving General settings must
-        // never clobber page copy that was edited elsewhere.
       };
       const res = await fetch("/api/cms/settings", {
         method: "PUT",
@@ -211,33 +190,32 @@ export default function SettingsPage() {
       });
       if (!res.ok) {
         const text = await res.text();
-        console.error(`Save failed: ${text || res.status}`);
         let reason = text;
         try {
           reason = JSON.parse(text).error || text;
         } catch {}
-        addToast("error", `Settings were not saved: ${(reason || `HTTP ${res.status}`).slice(0, 200)}`, 6000);
+        const why = res.status === 401 ? "you are signed out. Sign in again in another tab, then save" : (reason || `the server answered ${res.status}`).slice(0, 200);
+        setResult({ ok: false, text: `Not saved: ${why}.` });
         return;
       }
       await fetchSettings();
-      addToast("success", "Settings saved.");
+      setResult({ ok: true, text: "Saved" });
     } catch (e) {
       console.error("Save settings failed", e);
-      addToast("error", "Settings were not saved: the request did not reach the server.", 6000);
+      setResult({ ok: false, text: "Not saved: the request did not reach the server. Check the connection and try again." });
     } finally {
       setSaving(false);
     }
   };
 
-  const resetChanges = () => {
-    fetchSettings();
+  const discard = () => {
+    setForm(saved);
+    setErrors({});
+    setResult(null);
   };
-
-;
 
   // Shown read-only: each is enforced outside this form (the TLS proxy or
   // CDN in front of the site, the admin login gate, the backup scheduler).
-  // The old checkboxes here were never read or saved.
   const servedOverHttps = typeof window !== "undefined" && window.location.protocol === "https:";
   const scheduler = raw.scheduler as
     | { enabled?: boolean; frequency?: string; time?: string; dayOfWeek?: string }
@@ -250,13 +228,13 @@ export default function SettingsPage() {
     {
       label: "HTTPS",
       detail: servedOverHttps
-        ? "This admin is served over HTTPS. The http:// redirect and HSTS belong on the proxy or CDN in front of the site."
+        ? "This admin is served over HTTPS. The redirect from http:// is set on the proxy or CDN in front of the site."
         : "This admin is not served over HTTPS. Put the site behind TLS before going live.",
       on: servedOverHttps,
     },
     {
-      label: "Two-factor authentication",
-      detail: "Required for every admin account. The login gate refuses access until it is set up.",
+      label: "Two-factor sign-in",
+      detail: "Required for every admin account. Nobody gets in until it is set up.",
       on: true,
       href: "/admin/users",
       linkLabel: "Manage users",
@@ -265,544 +243,373 @@ export default function SettingsPage() {
       label: "Automatic backups",
       detail: scheduler?.enabled
         ? `Runs ${backupSchedule} at ${scheduler.time || "02:00"}.`
-        : "The backup scheduler is switched off.",
+        : "The backup schedule is switched off.",
       on: !!scheduler?.enabled,
       href: "/admin/backups",
       linkLabel: "Manage backups",
     },
   ];
 
-  if (loading || !form) {
-    return (
-      <AdminShell title="Settings">
-        <div className="p-8 text-text-secondary">Loading settings...</div>
-      </AdminShell>
-    );
-  }
-
   return (
     <AdminShell title="Settings">
-      <div className="mb-8">
-        <h1 className="heading-xl text-gradient mb-2">Site Settings</h1>
-        <p className="text-text-secondary">Configure your website settings, integrations and infrastructure — all in one place.</p>
+      <div className="mb-5">
+        <h1 className="heading-xl">Settings</h1>
+        <p className="text-text-secondary text-sm mt-1">
+          Site details, connections to other services, and system settings.
+        </p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 border-b border-dark-border mb-8 overflow-x-auto">
-        {([["general", "General"], ["integrations", "Integrations"], ["advanced", "Advanced"]] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setActiveTab(id)}
-            className={`px-4 py-2 -mb-px border-b-2 font-semibold whitespace-nowrap ${activeTab === id ? "border-cyber-green text-cyber-green" : "border-transparent text-text-secondary hover:text-text-primary"}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div role="tablist" aria-label="Settings sections" className="flex gap-1 border-b border-dark-border mb-6 overflow-x-auto">
+        {TABS.map(({ id, label }) => {
+          const selected = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`settings-tab-${id}`}
+              aria-selected={selected}
+              aria-controls={`settings-panel-${id}`}
+              onClick={() => selectTab(id)}
+              className={`inline-flex min-h-[44px] items-center gap-2 px-4 -mb-px border-b-2 text-sm font-semibold whitespace-nowrap ${
+                selected
+                  ? "border-[var(--adm-accent)] text-[var(--adm-accent)]"
+                  : "border-transparent text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              {label}
+              {id === "general" && dirty && (
+                <span className="rounded-full bg-yellow-500/15 px-1.5 py-px text-[11px] font-semibold text-yellow-300">
+                  Unsaved
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {activeTab === "integrations" && <IntegrationsPanel />}
+      {activeTab === "integrations" && (
+        <div role="tabpanel" id="settings-panel-integrations" aria-labelledby="settings-tab-integrations">
+          <IntegrationsPanel open={openIntegration} />
+        </div>
+      )}
 
       {activeTab === "advanced" && (
-        <div className="card-cyber p-8 space-y-3">
-          <h2 className="text-xl font-bold text-text-primary mb-1">Advanced</h2>
-          <p className="text-text-secondary text-sm mb-4">Infrastructure and lower-level configuration.</p>
-          <Link href="/admin/settings/environment" className="block text-cyber-cyan hover:text-cyber-green">Environment settings →</Link>
-          <Link href="/admin/cloudflare" className="block text-cyber-cyan hover:text-cyber-green">Cloudflare dashboard (cache, DNS, WAF) →</Link>
+        <div role="tabpanel" id="settings-panel-advanced" aria-labelledby="settings-tab-advanced">
+          <div className="card-cyber divide-y divide-dark-border overflow-hidden p-0">
+            {[
+              {
+                href: "/admin/settings/environment",
+                icon: <FaSlidersH aria-hidden="true" />,
+                title: "Environment settings",
+                text: "The address used for sign-in, the mail server, analytics and other values the site is built with.",
+              },
+              {
+                href: "/admin/cloudflare",
+                icon: <FaCloud aria-hidden="true" />,
+                title: "Cloudflare",
+                text: "Cache, DNS and firewall status for the site.",
+              },
+              {
+                href: "/admin/backups",
+                icon: <FaDatabase aria-hidden="true" />,
+                title: "Backups",
+                text: "The backup schedule, stored backups and restore.",
+              },
+              {
+                href: "/admin/audit",
+                icon: <FaHistory aria-hidden="true" />,
+                title: "Audit log",
+                text: "Who changed what in this admin, and when.",
+              },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex min-h-[56px] items-center gap-3 px-4 py-3 hover:bg-dark-lighter"
+              >
+                <span className="shrink-0 text-text-muted">{item.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-text-primary">{item.title}</span>
+                  <span className="block text-sm text-text-muted">{item.text}</span>
+                </span>
+                <FaChevronRight className="shrink-0 text-xs text-text-muted" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
         </div>
       )}
 
       {activeTab === "general" && (
-      <>
-      {/* General Settings */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaCog className="text-3xl text-cyber-green" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">General Settings</h2>
-        </div>
-        <div className="space-y-6">
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Site Name</label>
-            <input
-              type="text"
-              value={form.siteName}
-              onChange={(e) => setForm({ ...form, siteName: e.target.value })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-green focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Tagline</label>
-            <input
-              type="text"
-              value={form.tagline}
-              onChange={(e) => setForm({ ...form, tagline: e.target.value })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-green focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Site URL</label>
-            <input
-              type="url"
-              value={form.siteUrl || ""}
-              onChange={(e) => setForm({ ...form, siteUrl: e.target.value })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-green focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Admin Email</label>
-            <input
-              type="email"
-              value={form.contact?.email || ""}
-              onChange={(e) => setForm({ ...form, contact: { ...(form.contact || {}), email: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-green focus:outline-none"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Homepage Content */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaGlobe className="text-3xl text-cyber-green" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">Homepage Content</h2>
-        </div>
-        <p className="text-text-secondary text-sm mb-6">
-          Copy shown on the homepage hero, stats band, and the closing call-to-action.
-        </p>
-        <div className="space-y-6">
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Value proposition</label>
-            <textarea
-              value={form.brand?.valueProp || ""}
-              onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), valueProp: e.target.value } })}
-              rows={2}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary focus:border-cyber-green focus:outline-none"
-            />
-            <p className="text-xs text-text-muted mt-1">Hero subheading (used unless the home Hero block sets its own description).</p>
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Booking URL</label>
-            <input
-              type="url"
-              value={form.bookingUrl || ""}
-              onChange={(e) => setForm({ ...form, bookingUrl: e.target.value })}
-              placeholder="https://outlook.office.com/bookwithme/..."
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary focus:border-cyber-green focus:outline-none"
-            />
-            <p className="text-xs text-text-muted mt-1">Destination of the primary &quot;Book a 30-min call&quot; button.</p>
-          </div>
-
-          {/* Stats band */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">Stats band</label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <input
-                type="text"
-                value={form.brand?.yearsHeadlineNumber || ""}
-                onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), yearsHeadlineNumber: e.target.value } })}
-                placeholder="Years number, e.g. 30+"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <div className="hidden md:block" />
-              <input
-                type="text"
-                value={form.stats?.projects || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), projects: e.target.value } })}
-                placeholder="Projects number, e.g. 500+"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.stats?.projectsLabel || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), projectsLabel: e.target.value } })}
-                placeholder="Projects label, e.g. Projects delivered"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.stats?.industries || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), industries: e.target.value } })}
-                placeholder="Industries number, e.g. 15+"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.stats?.industriesLabel || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), industriesLabel: e.target.value } })}
-                placeholder="Industries label, e.g. Industries served"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.stats?.satisfaction || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), satisfaction: e.target.value } })}
-                placeholder="Satisfaction number, e.g. 98%"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.stats?.satisfactionLabel || ""}
-                onChange={(e) => setForm({ ...form, stats: { ...(form.stats || {}), satisfactionLabel: e.target.value } })}
-                placeholder="Satisfaction label, e.g. Client satisfaction"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-            </div>
-            <p className="text-xs text-text-muted mt-1">The first stat uses the years number with a fixed &quot;Years of excellence&quot; label.</p>
-          </div>
-
-          {/* Closing CTA band */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">Closing call-to-action</label>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
-              <input
-                type="text"
-                value={form.brand?.ctaSection?.headingLead || ""}
-                onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), ctaSection: { ...(form.brand?.ctaSection || {}), headingLead: e.target.value } } })}
-                placeholder="Heading lead, e.g. Ready to transform your"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.brand?.ctaSection?.headingHighlight || ""}
-                onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), ctaSection: { ...(form.brand?.ctaSection || {}), headingHighlight: e.target.value } } })}
-                placeholder="Highlighted word, e.g. IT infrastructure"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.brand?.ctaSection?.headingTrailing || ""}
-                onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), ctaSection: { ...(form.brand?.ctaSection || {}), headingTrailing: e.target.value } } })}
-                placeholder="Trailing, e.g. ?"
-                className="bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-            </div>
-            <textarea
-              value={form.brand?.ctaSection?.description || ""}
-              onChange={(e) => setForm({ ...form, brand: { ...(form.brand || {}), ctaSection: { ...(form.brand?.ctaSection || {}), description: e.target.value } } })}
-              rows={2}
-              placeholder="CTA description"
-              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-            />
-          </div>
-
-          {/* Hero headline */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-1">Hero</label>
-            <p className="text-xs text-text-muted mb-3">
-              The eyebrow and headline are edited in Pages → Home (hero block: Subtitle = eyebrow line,
-              Title = headline). These two fields only apply when that block leaves them empty.
-              The highlighted phrase is still set here.
+        <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general">
+          {loading ? (
+            <p className="flex items-center gap-2 text-sm text-text-secondary">
+              <FaSpinner className="animate-spin" aria-hidden="true" /> Loading settings…
             </p>
-            <div className="space-y-3">
-              <input
-                type="text"
-                value={form.homeContent?.hero?.eyebrow || ""}
-                onChange={(e) => setForm({ ...form, homeContent: { ...(form.homeContent || {}), hero: { ...(form.homeContent?.hero || {}), eyebrow: e.target.value } } })}
-                placeholder="Eyebrow, e.g. Enterprise IT · Cloud · Security"
-                className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.homeContent?.hero?.headline || ""}
-                onChange={(e) => setForm({ ...form, homeContent: { ...(form.homeContent || {}), hero: { ...(form.homeContent?.hero || {}), headline: e.target.value } } })}
-                placeholder="Headline, e.g. IT infrastructure built for always-on business."
-                className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <input
-                type="text"
-                value={form.homeContent?.hero?.highlight || ""}
-                onChange={(e) => setForm({ ...form, homeContent: { ...(form.homeContent || {}), hero: { ...(form.homeContent?.hero || {}), highlight: e.target.value } } })}
-                placeholder="Highlighted phrase within the headline, e.g. always-on"
-                className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-              />
-              <p className="text-xs text-text-muted">The highlighted phrase must appear in the headline; it renders in the brand gradient.</p>
+          ) : loadError ? (
+            <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+              <p>{loadError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  fetchSettings();
+                }}
+                className="btn-secondary mt-3"
+              >
+                Try again
+              </button>
             </div>
-          </div>
+          ) : (
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (dirty && !saving) handleSave();
+              }}
+            >
+              <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+                <section className="card-cyber p-5" aria-labelledby="settings-site-heading">
+                  <h2 id="settings-site-heading" className="heading-md">Site</h2>
+                  <p className="text-sm text-text-muted mt-1 mb-4">The name and tagline shown in the site header.</p>
+                  <div className="space-y-4">
+                    <Field id="settings-siteName" label="Site name" error={errors.siteName}>
+                      {(p) => (
+                        <input {...p} type="text" autoComplete="off" value={form.siteName} onChange={(e) => set("siteName", e.target.value)} />
+                      )}
+                    </Field>
+                    <Field id="settings-tagline" label="Tagline" hint="A short line shown with the name.">
+                      {(p) => (
+                        <input {...p} type="text" autoComplete="off" value={form.tagline} onChange={(e) => set("tagline", e.target.value)} />
+                      )}
+                    </Field>
+                    <Field
+                      id="settings-siteUrl"
+                      label="Site address"
+                      error={errors.siteUrl}
+                      hint={
+                        <>
+                          Kept for reference and exports. The address used for sign-in is in{" "}
+                          <Link href="/admin/settings/environment" className="text-cyber-cyan hover:underline">
+                            Environment settings
+                          </Link>
+                          .
+                        </>
+                      }
+                    >
+                      {(p) => (
+                        <input
+                          {...p}
+                          type="url"
+                          inputMode="url"
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          placeholder="https://example.com"
+                          value={form.siteUrl}
+                          onChange={(e) => set("siteUrl", e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </section>
 
-          {/* Industries strip */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">Industries strip</label>
-            <input
-              type="text"
-              value={form.homeContent?.industriesLabel || ""}
-              onChange={(e) => setForm({ ...form, homeContent: { ...(form.homeContent || {}), industriesLabel: e.target.value } })}
-              placeholder="Lead label, e.g. Delivering for"
-              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan mb-2"
-            />
-            <textarea
-              value={(form.homeContent?.industries || []).join("\n")}
-              onChange={(e) => setForm({ ...form, homeContent: { ...(form.homeContent || {}), industries: e.target.value.split("\n") } })}
-              rows={5}
-              placeholder={"One industry per line:\nFinancial Services\nHealthcare"}
-              className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-            />
-            <p className="text-xs text-text-muted mt-1">One per line. Icons are assigned automatically by position.</p>
-          </div>
-        </div>
-      </div>
+                <section className="card-cyber p-5" aria-labelledby="settings-contact-heading">
+                  <h2 id="settings-contact-heading" className="heading-md">Contact details</h2>
+                  <p className="text-sm text-text-muted mt-1 mb-4">
+                    How visitors reach you. Shown wherever the site lists contact details.
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field id="settings-email" label="Email" error={errors.email}>
+                      {(p) => (
+                        <input
+                          {...p}
+                          type="email"
+                          inputMode="email"
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          placeholder="name@example.com"
+                          value={form.email}
+                          onChange={(e) => set("email", e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field id="settings-phone" label="Phone" hint="Include the country code.">
+                      {(p) => (
+                        <input {...p} type="tel" inputMode="tel" autoComplete="off" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+                      )}
+                    </Field>
+                    <Field id="settings-telegram" label="Telegram">
+                      {(p) => (
+                        <input
+                          {...p}
+                          type="text"
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          placeholder="@yourcompany"
+                          value={form.telegram}
+                          onChange={(e) => set("telegram", e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field id="settings-address" label="Business address" className="sm:col-span-2">
+                      {(p) => (
+                        <textarea {...p} rows={3} autoComplete="off" value={form.address} onChange={(e) => set("address", e.target.value)} />
+                      )}
+                    </Field>
+                  </div>
+                </section>
+              </div>
 
-      {/* Contact Page */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaEnvelope className="text-3xl text-cyber-green" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">Contact Page</h2>
-        </div>
-        <p className="text-text-secondary text-sm mb-6">Copy on the /contact page. The contact methods themselves are set under Contact Information above.</p>
-        <div className="space-y-6">
-          {/* Contact hero */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">Hero</label>
-            <div className="space-y-3">
-              <input type="text" value={form.contactContent?.hero?.eyebrow || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), hero: { ...(form.contactContent?.hero || {}), eyebrow: e.target.value } } })} placeholder="Eyebrow, e.g. Let's talk" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.hero?.headline || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), hero: { ...(form.contactContent?.hero || {}), headline: e.target.value } } })} placeholder="Headline" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.hero?.highlight || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), hero: { ...(form.contactContent?.hero || {}), highlight: e.target.value } } })} placeholder="Highlighted phrase within the headline" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.hero?.lead || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), hero: { ...(form.contactContent?.hero || {}), lead: e.target.value } } })} placeholder="Lead sentence under the headline" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-            </div>
-          </div>
+              <div className="grid gap-5 mt-5 lg:grid-cols-2 lg:items-start">
+                <section className="card-cyber p-5" aria-labelledby="settings-elsewhere-heading">
+                  <h2 id="settings-elsewhere-heading" className="heading-md">Edited on other screens</h2>
+                  <ul className="mt-2 divide-y divide-dark-border">
+                    {[
+                      {
+                        href: "/admin/pages",
+                        title: "Homepage and contact page text",
+                        text: "Headlines, figures and button text, at the top of Pages.",
+                      },
+                      {
+                        href: "/admin/footer",
+                        title: "Footer and social links",
+                        text: "Footer columns, contact line and social icons.",
+                      },
+                      { href: "/admin/menu", title: "Menu", text: "The links in the site header." },
+                    ].map((item) => (
+                      <li key={item.href}>
+                        <Link href={item.href} className="flex min-h-[52px] items-center gap-3 py-2.5">
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-text-primary">{item.title}</span>
+                            <span className="block text-sm text-text-muted">{item.text}</span>
+                          </span>
+                          <FaChevronRight className="shrink-0 text-xs text-text-muted" aria-hidden="true" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
 
-          {/* What to expect */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">&quot;What to expect&quot; section</label>
-            <div className="space-y-3">
-              <input type="text" value={form.contactContent?.expect?.eyebrow || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), eyebrow: e.target.value } } })} placeholder="Eyebrow, e.g. What to expect" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.expect?.heading || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), heading: e.target.value } } })} placeholder="Heading" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.expect?.highlight || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), highlight: e.target.value } } })} placeholder="Highlighted phrase within the heading" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <textarea value={form.contactContent?.expect?.subcopy || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), subcopy: e.target.value } } })} rows={2} placeholder="Intro sentence" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="bg-dark-lighter border border-dark-border rounded p-3 space-y-2">
-                  <span className="text-xs text-text-muted">Step {i + 1}</span>
-                  <input
-                    type="text"
-                    value={form.contactContent?.expect?.steps?.[i]?.title || ""}
-                    onChange={(e) => { const steps = [...(form.contactContent?.expect?.steps || [])]; while (steps.length <= i) steps.push({ title: "", desc: "" }); steps[i] = { ...steps[i], title: e.target.value }; setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), steps } } }); }}
-                    placeholder="Step title"
-                    className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-                  />
-                  <textarea
-                    value={form.contactContent?.expect?.steps?.[i]?.desc || ""}
-                    onChange={(e) => { const steps = [...(form.contactContent?.expect?.steps || [])]; while (steps.length <= i) steps.push({ title: "", desc: "" }); steps[i] = { ...steps[i], desc: e.target.value }; setForm({ ...form, contactContent: { ...(form.contactContent || {}), expect: { ...(form.contactContent?.expect || {}), steps } } }); }}
-                    rows={2}
-                    placeholder="Step description"
-                    className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
-                  />
+                <section className="card-cyber p-5" aria-labelledby="settings-security-heading">
+                  <h2 id="settings-security-heading" className="heading-md">Security and backups</h2>
+                  <p className="text-sm text-text-muted mt-1">Status only. Each is managed where its link points.</p>
+                  <ul className="mt-2 divide-y divide-dark-border">
+                    {securityStatus.map((item) => (
+                      <li key={item.label} className="flex items-start gap-3 py-3 last:pb-0">
+                        <span className={`mt-0.5 shrink-0 ${item.on ? "text-green-400" : "text-yellow-400"}`}>
+                          {item.on ? <FaCheckCircle aria-hidden="true" /> : <FaExclamationTriangle aria-hidden="true" />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-text-primary">
+                            {item.label}
+                            <span className={`ml-2 text-xs font-semibold ${item.on ? "text-green-400" : "text-yellow-400"}`}>
+                              {item.on ? "On" : "Off"}
+                            </span>
+                          </p>
+                          <p className="text-sm text-text-muted">{item.detail}</p>
+                          {item.href && (
+                            <Link href={item.href} className="mt-0.5 inline-flex min-h-[36px] items-center text-sm text-cyber-cyan hover:underline">
+                              {item.linkLabel}
+                            </Link>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </div>
+
+              {/* Always within reach: stays at the bottom of the screen while the form scrolls. */}
+              <div className="sticky bottom-0 z-30 -mx-4 mt-5 border-t border-dark-border bg-[var(--adm-bg)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+                {result && !result.ok && (
+                  <p role="alert" className="mb-2 text-sm text-red-300">
+                    {result.text}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-3">
+                  <p
+                    role="status"
+                    className={`min-w-0 text-sm ${dirty ? "text-yellow-300" : result?.ok ? "text-green-300" : "text-text-muted"}`}
+                  >
+                    {saving ? (
+                      "Saving…"
+                    ) : dirty ? (
+                      "Unsaved changes"
+                    ) : result?.ok ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <FaCheckCircle aria-hidden="true" /> Saved
+                      </span>
+                    ) : (
+                      "No changes"
+                    )}
+                  </p>
+                  <div className="flex shrink-0 gap-2">
+                    <button type="button" onClick={discard} disabled={!dirty || saving} className="btn-secondary min-h-[44px]">
+                      Discard
+                    </button>
+                    <button type="submit" disabled={!dirty || saving} className="btn-primary min-h-[44px]">
+                      {saving ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaSave aria-hidden="true" />}
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Who you're working with */}
-          <div>
-            <label className="block text-text-primary font-semibold mb-3">&quot;Who you&apos;re working with&quot; section</label>
-            <div className="space-y-3">
-              <input type="text" value={form.contactContent?.about?.eyebrow || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), eyebrow: e.target.value } } })} placeholder="Eyebrow" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.about?.heading || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), heading: e.target.value } } })} placeholder="Heading, e.g. An IT partner since 1994" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <input type="text" value={form.contactContent?.about?.highlight || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), highlight: e.target.value } } })} placeholder="Highlighted phrase within the heading, e.g. 1994" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <textarea value={(form.contactContent?.about?.paragraphs || []).join("\n")} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), paragraphs: e.target.value.split("\n") } } })} rows={5} placeholder="One paragraph per line" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <p className="text-xs text-text-muted">One paragraph per line.</p>
-              <input type="text" value={form.contactContent?.about?.checklistHeading || ""} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), checklistHeading: e.target.value } } })} placeholder="Checklist heading, e.g. What we help with" className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <textarea value={(form.contactContent?.about?.checklist || []).join("\n")} onChange={(e) => setForm({ ...form, contactContent: { ...(form.contactContent || {}), about: { ...(form.contactContent?.about || {}), checklist: e.target.value.split("\n") } } })} rows={6} placeholder={"One item per line. Use ' — ' to bold the lead, e.g.\nCloud & infrastructure — migration, optimization, and managed hosting."} className="w-full bg-dark border border-dark-border rounded px-3 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan" />
-              <p className="text-xs text-text-muted">One item per line. Text before &quot; — &quot; renders bold.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Contact Information */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaEnvelope className="text-3xl text-cyber-cyan" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">Contact Information</h2>
-        </div>
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-text-primary font-semibold mb-2">Phone Number</label>
-              <input
-                type="tel"
-                value={form.contact?.phone || ""}
-                onChange={(e) => setForm({ ...form, contact: { ...(form.contact || {}), phone: e.target.value } })}
-                className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                         focus:border-cyber-cyan focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-text-primary font-semibold mb-2">Contact Email</label>
-              <input
-                type="email"
-                value={form.contact?.email || ""}
-                onChange={(e) => setForm({ ...form, contact: { ...(form.contact || {}), email: e.target.value } })}
-                className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                         focus:border-cyber-cyan focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Business Address</label>
-            <textarea
-              rows={3}
-              value={form.contact?.address || ""}
-              onChange={(e) => setForm({ ...form, contact: { ...(form.contact || {}), address: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-cyan focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Telegram Handle</label>
-            <input
-              type="text"
-              placeholder="@yourhandle"
-              value={form.contact?.telegram || ""}
-              onChange={(e) => setForm({ ...form, contact: { ...(form.contact || {}), telegram: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                       focus:border-cyber-cyan focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-text-primary font-semibold mb-2">LinkedIn URL</label>
-              <input
-                type="url"
-                value={(form.footer?.socialLinks || []).find(s => s.platform === 'linkedin')?.url || ""}
-                onChange={(e) => {
-                  const links = [...(form.footer?.socialLinks || [])];
-                  const idx = links.findIndex(l => l.platform === 'linkedin');
-                  if (idx >= 0) links[idx] = { platform: 'linkedin', url: e.target.value };
-                  else links.push({ platform: 'linkedin', url: e.target.value });
-                  setForm({ ...form, footer: { ...(form.footer || {}), socialLinks: links } });
-                }}
-                className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                         focus:border-cyber-cyan focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-text-primary font-semibold mb-2">Facebook URL</label>
-              <input
-                type="url"
-                value={(form.footer?.socialLinks || []).find(s => s.platform === 'facebook')?.url || ""}
-                onChange={(e) => {
-                  const links = [...(form.footer?.socialLinks || [])];
-                  const idx = links.findIndex(l => l.platform === 'facebook');
-                  if (idx >= 0) links[idx] = { platform: 'facebook', url: e.target.value };
-                  else links.push({ platform: 'facebook', url: e.target.value });
-                  setForm({ ...form, footer: { ...(form.footer || {}), socialLinks: links } });
-                }}
-                className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                         focus:border-cyber-cyan focus:outline-none"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Regional Settings */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaGlobe className="text-3xl text-cyber-blue" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">Regional Settings</h2>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Timezone</label>
-            <select 
-              value={form?.regional?.timezone || 'UTC'}
-              onChange={(e) => form && setForm({ ...form, regional: { ...form.regional, timezone: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                             focus:border-cyber-blue focus:outline-none">
-              {TIMEZONES.map(tz => (
-                <option key={tz.value} value={tz.value}>{tz.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Date Format</label>
-            <select 
-              value={form?.regional?.dateFormat || 'MM/DD/YYYY'}
-              onChange={(e) => form && setForm({ ...form, regional: { ...form.regional, dateFormat: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                             focus:border-cyber-blue focus:outline-none">
-              <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-              <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-              <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-text-primary font-semibold mb-2">Language</label>
-            <select 
-              value={form?.regional?.language || 'en-US'}
-              onChange={(e) => form && setForm({ ...form, regional: { ...form.regional, language: e.target.value } })}
-              className="w-full bg-dark-card border-2 border-dark-border rounded-lg py-3 px-4 text-text-primary 
-                             focus:border-cyber-blue focus:outline-none">
-              <option value="en-US">English (US)</option>
-              <option>English (UK)</option>
-              <option>Spanish</option>
-              <option>French</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Security Settings */}
-      <div className="card-cyber p-8 mb-8">
-        <div className="flex items-center space-x-3 mb-6">
-          <FaShieldAlt className="text-3xl text-cyber-red" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-text-primary">Security & Maintenance</h2>
-        </div>
-        <ul className="divide-y divide-dark-border">
-          {securityStatus.map((item) => (
-            <li key={item.label} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
-              <div className="min-w-0">
-                <p className="text-text-primary font-medium">{item.label}</p>
-                <p className="text-text-muted text-sm">{item.detail}</p>
               </div>
-              <div className="flex items-center gap-4 shrink-0">
-                <span className={`inline-flex w-14 items-center gap-1.5 text-sm font-medium ${item.on ? "text-green-400" : "text-yellow-400"}`}>
-                  {item.on ? <FaCheckCircle aria-hidden="true" /> : <FaExclamationTriangle aria-hidden="true" />}
-                  {item.on ? "On" : "Off"}
-                </span>
-                <span className="w-36 whitespace-nowrap text-right">
-                  {item.href && (
-                    <Link href={item.href} className="text-sm text-cyber-cyan hover:underline">
-                      {item.linkLabel}
-                    </Link>
-                  )}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {/* Save Button */}
-      <div className="flex justify-end space-x-4">
-        <button
-          type="button"
-          onClick={resetChanges}
-          className="btn-secondary px-6 py-3"
-        >
-          Reset Unsaved Changes
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="btn-primary px-8 py-3"
-        >
-          {saving ? "Saving..." : "Save All Settings"}
-        </button>
-      </div>
-      </>
+            </form>
+          )}
+        </div>
       )}
     </AdminShell>
+  );
+}
+
+type ControlProps = {
+  id: string;
+  className: string;
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
+};
+
+/** A labelled control with an optional hint and error, wired up for screen readers. */
+function Field({
+  id,
+  label,
+  hint,
+  error,
+  className,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: ReactNode;
+  error?: string;
+  className?: string;
+  children: (props: ControlProps) => ReactNode;
+}) {
+  const described = [error ? `${id}-error` : "", hint ? `${id}-hint` : ""].filter(Boolean).join(" ");
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="block text-sm font-medium text-text-primary mb-1.5">
+        {label}
+      </label>
+      {children({
+        id,
+        className: `input min-h-[44px]${error ? " !border-red-400" : ""}`,
+        ...(error ? { "aria-invalid": true as const } : {}),
+        ...(described ? { "aria-describedby": described } : {}),
+      })}
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }
