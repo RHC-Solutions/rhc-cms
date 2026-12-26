@@ -1,675 +1,648 @@
 'use client';
-import { useState, useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import AdminShell from '@adminpanel/components/admin/AdminShell';
-import { FaKey, FaEnvelope, FaRobot, FaEye, FaEyeSlash, FaCheck, FaSync, FaExclamationTriangle } from 'react-icons/fa';
-import toast from 'react-hot-toast';
+import {
+  FaCheckCircle,
+  FaChevronRight,
+  FaExclamationTriangle,
+  FaEye,
+  FaEyeSlash,
+  FaFlask,
+  FaSave,
+  FaSpinner,
+  FaTimesCircle,
+} from 'react-icons/fa';
 
-interface EnvSettings {
-  // Authentication
-  nextauthUrl: string;
-  nextauthSecret: string;
-  
-  // Google Analytics
-  ga4PropertyId: string;
-  ga4ServiceAccountEmail: string;
-  ga4PrivateKey: string;
-  ga4KeyId: string;
-  ga4ProjectId: string;
-  
-  // Cloudflare
-  cloudflareApiToken: string;
-  cloudflareTurnstileSiteKey: string;
-  cloudflareTurnstileSecretKey: string;
-  cloudflareZoneId: string;
-  cloudflareAccountId: string;
-  
-  // Email (SMTP)
-  smtpHost: string;
-  smtpPort: string;
-  smtpUser: string;
-  smtpPass: string;
-  contactEmail: string;
-  
-  // Email (Office 365 OAuth2)
-  office365ClientId: string;
-  office365ClientSecret: string;
-  office365TenantId: string;
-  office365RefreshToken: string;
-  
-  // Google reCAPTCHA
-  recaptchaSiteKey: string;
-  recaptchaSecretKey: string;
-  
-  // Telegram
-  telegramResumeBotToken: string;
-  telegramResumeChatId: string;
-  telegramContactBotToken: string;
-  telegramContactChatId: string;
-  telegramBackupBotToken: string;
-  telegramBackupChatId: string;
-  telegramLoginAlertBotToken: string;
-  telegramLoginAlertChatId: string;
-  
-  // Site Configuration
-  siteUrl: string;
-  bookingUrl: string;
-  gaId: string;
-  gtmId: string;
-  ipinfoToken: string;
+type Values = Record<string, string>;
+
+interface FieldDef {
+  /** Key in the /api/admin/environment document. */
+  key: string;
+  /** The setting's stored name, shown under the label so it can be searched for. */
+  envVar: string;
+  label: string;
+  placeholder?: string;
+  hint?: string;
+  secret?: boolean;
+  long?: boolean;
+  /** Read when the site is built: a change shows only after the next deploy. */
+  build?: boolean;
 }
 
-type Tab = 'auth' | 'google' | 'cloudflare' | 'email' | 'recaptcha' | 'telegram' | 'site';
+interface Group {
+  title?: string;
+  text?: string;
+  fields: FieldDef[];
+}
+
+interface BotDef {
+  id: string;
+  name: string;
+  text: string;
+  token: FieldDef;
+  chat: FieldDef;
+}
+
+type TabId = 'auth' | 'google' | 'cloudflare' | 'email' | 'recaptcha' | 'telegram' | 'site';
+
+const TABS: { id: TabId; label: string; groups: Group[] }[] = [
+  {
+    id: 'auth',
+    label: 'Sign-in',
+    groups: [
+      {
+        fields: [
+          {
+            key: 'nextauthUrl',
+            envVar: 'NEXTAUTH_URL',
+            label: 'Site address for sign-in',
+            placeholder: 'https://example.com',
+            hint: 'The public address of this site. Sign-in is tied to it.',
+            build: true,
+          },
+          {
+            key: 'nextauthSecret',
+            envVar: 'NEXTAUTH_SECRET',
+            label: 'Sign-in secret',
+            hint: 'Signs every admin session. Changing it signs everyone out, and nobody can sign in again until the site is rebuilt.',
+            secret: true,
+            build: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'google',
+    label: 'Google',
+    groups: [
+      {
+        title: 'Analytics service account',
+        text: 'Lets the dashboard read Google Analytics and Search Console.',
+        fields: [
+          { key: 'ga4PropertyId', envVar: 'NEXT_PUBLIC_GA_PROPERTY_ID', label: 'GA4 property ID', placeholder: '123456789', build: true },
+          { key: 'ga4ServiceAccountEmail', envVar: 'NEXT_PUBLIC_GA_SERVICE_ACCOUNT_EMAIL', label: 'Service account email', placeholder: 'name@project.iam.gserviceaccount.com', build: true },
+          { key: 'ga4ProjectId', envVar: 'NEXT_PUBLIC_GA_PROJECT_ID', label: 'Project ID', placeholder: 'my-project', build: true },
+          { key: 'ga4KeyId', envVar: 'NEXT_PUBLIC_GA_KEY_ID', label: 'Key ID', build: true },
+          { key: 'ga4PrivateKey', envVar: 'GA_PRIVATE_KEY', label: 'Private key', placeholder: '-----BEGIN PRIVATE KEY-----', secret: true, long: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare',
+    groups: [
+      {
+        title: 'Account',
+        fields: [
+          { key: 'cloudflareApiToken', envVar: 'CLOUDFLARE_API_TOKEN', label: 'API token', secret: true },
+          { key: 'cloudflareAccountId', envVar: 'CLOUDFLARE_ACCOUNT_ID', label: 'Account ID' },
+          { key: 'cloudflareZoneId', envVar: 'NEXT_PUBLIC_CLOUDFLARE_ZONE_ID', label: 'Zone ID', build: true },
+        ],
+      },
+      {
+        title: 'Turnstile',
+        text: 'The check that keeps bots out of forms and the sign-in page.',
+        fields: [
+          { key: 'cloudflareTurnstileSiteKey', envVar: 'NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY', label: 'Site key', build: true },
+          { key: 'cloudflareTurnstileSecretKey', envVar: 'CLOUDFLARE_TURNSTILE_SECRET_KEY', label: 'Secret key', secret: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'email',
+    label: 'Email',
+    groups: [
+      {
+        title: 'Mail server (SMTP)',
+        text: 'The account the site sends email through.',
+        fields: [
+          { key: 'smtpHost', envVar: 'SMTP_HOST', label: 'Server', placeholder: 'smtp.example.com' },
+          { key: 'smtpPort', envVar: 'SMTP_PORT', label: 'Port', placeholder: '587' },
+          { key: 'smtpUser', envVar: 'SMTP_USER', label: 'User name', placeholder: 'name@example.com' },
+          { key: 'smtpPass', envVar: 'SMTP_PASS', label: 'Password', secret: true },
+        ],
+      },
+      {
+        title: 'Replies',
+        fields: [{ key: 'contactEmail', envVar: 'CONTACT_EMAIL', label: 'Contact email (reply-to)', placeholder: 'name@example.com' }],
+      },
+    ],
+  },
+  {
+    id: 'recaptcha',
+    label: 'reCAPTCHA',
+    groups: [
+      {
+        fields: [
+          { key: 'recaptchaSiteKey', envVar: 'NEXT_PUBLIC_RECAPTCHA_SITE_KEY', label: 'Site key', build: true },
+          { key: 'recaptchaSecretKey', envVar: 'RECAPTCHA_SECRET_KEY', label: 'Secret key', secret: true },
+        ],
+      },
+    ],
+  },
+  { id: 'telegram', label: 'Telegram', groups: [] },
+  {
+    id: 'site',
+    label: 'Site',
+    groups: [
+      {
+        fields: [
+          { key: 'siteUrl', envVar: 'NEXT_PUBLIC_SITE_URL', label: 'Public site address', placeholder: 'https://example.com', build: true },
+          { key: 'bookingUrl', envVar: 'NEXT_PUBLIC_BOOKING_URL', label: 'Booking link', placeholder: 'https://…', build: true },
+          { key: 'gaId', envVar: 'NEXT_PUBLIC_GA_ID', label: 'Google Analytics ID', placeholder: 'G-XXXXXXXXXX', build: true },
+          { key: 'gtmId', envVar: 'NEXT_PUBLIC_GTM_ID', label: 'Google Tag Manager ID', placeholder: 'GTM-XXXXXXX', build: true },
+          { key: 'ipinfoToken', envVar: 'IPINFO_TOKEN', label: 'IPinfo token', secret: true },
+        ],
+      },
+    ],
+  },
+];
+
+const bot = (id: string, name: string, text: string, key: string, env: string): BotDef => ({
+  id,
+  name,
+  text,
+  token: { key: `${key}BotToken`, envVar: `${env}_BOT_TOKEN`, label: 'Bot token', secret: true },
+  chat: { key: `${key}ChatId`, envVar: `${env}_CHAT_ID`, label: 'Chat ID' },
+});
+const BOTS: BotDef[] = [
+  bot('contact', 'Contact form bot', 'Messages from the contact form.', 'telegramContact', 'TELEGRAM_CONTACT'),
+  bot('resume', 'Careers bot', 'Job applications.', 'telegramResume', 'TELEGRAM_RESUME'),
+  bot('backup', 'Backup bot', 'Backup results and copies.', 'telegramBackup', 'TELEGRAM_BACKUP'),
+  bot('login', 'Login alert bot', 'Sign-ins to this admin.', 'telegramLoginAlert', 'TELEGRAM_LOGIN_ALERT'),
+];
+
+const TAB_FIELDS: Record<TabId, FieldDef[]> = Object.fromEntries(
+  TABS.map((t) => [t.id, t.id === 'telegram' ? BOTS.flatMap((b) => [b.token, b.chat]) : t.groups.flatMap((g) => g.fields)]),
+) as Record<TabId, FieldDef[]>;
+const ALL_FIELDS = Object.values(TAB_FIELDS).flat();
+const SECRET_KEY = 'nextauthSecret';
+
+type Result = { ok: boolean; text: string };
 
 export default function EnvironmentSettingsPage() {
-  const [activeTab, setActiveTab] = useState<Tab>('auth');
-  const [loading, setLoading] = useState(false);
-  const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
-  const [testingBot, setTestingBot] = useState<string | null>(null);
-  const [settings, setSettings] = useState<EnvSettings>({
-    nextauthUrl: '',
-    nextauthSecret: '',
-    ga4PropertyId: '',
-    ga4ServiceAccountEmail: '',
-    ga4PrivateKey: '',
-    ga4KeyId: '',
-    ga4ProjectId: '',
-    cloudflareApiToken: '',
-    cloudflareTurnstileSiteKey: '',
-    cloudflareTurnstileSecretKey: '',
-    cloudflareZoneId: '',
-    cloudflareAccountId: '',
-    smtpHost: '',
-    smtpPort: '',
-    smtpUser: '',
-    smtpPass: '',
-    contactEmail: '',
-    office365ClientId: '',
-    office365ClientSecret: '',
-    office365TenantId: '',
-    office365RefreshToken: '',
-    recaptchaSiteKey: '',
-    recaptchaSecretKey: '',
-    telegramResumeBotToken: '',
-    telegramResumeChatId: '',
-    telegramContactBotToken: '',
-    telegramContactChatId: '',
-    telegramBackupBotToken: '',
-    telegramBackupChatId: '',
-    telegramLoginAlertBotToken: '',
-    telegramLoginAlertChatId: '',
-    siteUrl: '',
-    bookingUrl: '',
-    gaId: '',
-    gtmId: '',
-    ipinfoToken: '',
-  });
+  const [activeTab, setActiveTab] = useState<TabId>('auth');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [stored, setStored] = useState<Values>({});
+  const [draft, setDraft] = useState<Values>({});
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const [result, setResult] = useState<Result | null>(null);
+  const [confirmSecret, setConfirmSecret] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, Result | null>>({});
+
+  // Secret fields are text inputs masked with CSS, not type="password": a password
+  // field makes browsers treat the page as a login form and fill the admin's own
+  // password into it. Browsers without the CSS mask get a password field that asks
+  // not to be filled.
+  const [cssMask] = useState(
+    () => typeof CSS === 'undefined' || !CSS.supports || CSS.supports('-webkit-text-security', 'disc'),
+  );
 
   const loadSettings = useCallback(async () => {
+    setLoadError('');
     try {
-      const response = await fetch('/api/admin/environment');
-      if (response.ok) {
-        const data = await response.json();
-        setSettings(data);
-        toast.success('Settings loaded successfully');
-      }
-    } catch (error) {
-      console.error('Failed to load settings:', error);
-      toast.error('Failed to load settings');
+      const res = await fetch('/api/admin/environment', { credentials: 'include', cache: 'no-store' });
+      if (res.status === 401) throw new Error('You are signed out. Sign in again, then reload this page.');
+      if (!res.ok) throw new Error(`The settings could not be loaded (the server answered ${res.status}).`);
+      const data = (await res.json()) || {};
+      const next: Values = {};
+      for (const f of ALL_FIELDS) next[f.key] = typeof data[f.key] === 'string' ? data[f.key] : '';
+      setStored(next);
+      setDraft(next);
+    } catch (e: any) {
+      setLoadError(e?.message || 'The settings could not be loaded.');
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  // Load settings on mount
   useEffect(() => {
     loadSettings();
   }, [loadSettings]);
 
-  const testTelegramBot = async (botType: string, tokenField: keyof EnvSettings, chatIdField: keyof EnvSettings, botName: string) => {
-    const botToken = settings[tokenField];
-    const chatId = settings[chatIdField];
+  // Changed = something typed that differs from what is stored. An emptied field
+  // is not a change: stored values are replaced here, not removed.
+  const isChanged = useCallback(
+    (key: string) => {
+      const typed = (draft[key] ?? '').trim();
+      return typed !== '' && typed !== (stored[key] ?? '');
+    },
+    [draft, stored],
+  );
+  const changedKeys = useMemo(() => ALL_FIELDS.filter((f) => isChanged(f.key)).map((f) => f.key), [isChanged]);
+  const dirty = changedKeys.length > 0;
 
-    if (!botToken || !chatId) {
-      toast.error(`Please enter both ${botName} token and chat ID first`);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const change = (key: string, value: string) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setResult(null);
+    setConfirmSecret(false);
+  };
+
+  const save = async (secretConfirmed = false) => {
+    if (!dirty || saving) return;
+    if (changedKeys.includes(SECRET_KEY) && !secretConfirmed) {
+      setConfirmSecret(true);
       return;
     }
-
-    setTestingBot(botType);
+    setConfirmSecret(false);
+    setSaving(true);
+    setResult(null);
+    const changes: Values = {};
+    for (const key of changedKeys) changes[key] = draft[key].trim();
     try {
-      const response = await fetch('/api/admin/telegram/test', {
+      const res = await fetch('/api/admin/environment', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ botToken, chatId, botName }),
+        body: JSON.stringify(changes),
       });
-
-      const data = await response.json();
-      if (data.success) {
-        toast.success(data.message);
-      } else {
-        toast.error(data.message);
+      let data: any = null;
+      try {
+        data = JSON.parse(await res.text());
+      } catch {}
+      if (!res.ok || !data?.success) {
+        const why =
+          res.status === 401
+            ? 'you are signed out. Sign in again in another tab, then save'
+            : data?.message || data?.error || `the server answered ${res.status}`;
+        setResult({ ok: false, text: `Not saved: ${why}.` });
+        return;
       }
-    } catch (error) {
-      toast.error('Failed to test bot');
+      setStored((s) => ({ ...s, ...changes }));
+      setDraft((d) => ({ ...d, ...changes }));
+      const needsDeploy = ALL_FIELDS.some((f) => f.build && f.key in changes);
+      setResult({
+        ok: true,
+        text: needsDeploy ? 'Saved. Values marked “after the next deploy” apply once the site is rebuilt.' : 'Saved',
+      });
+    } catch {
+      setResult({ ok: false, text: 'Not saved: the request did not reach the server. Check the connection and try again.' });
     } finally {
-      setTestingBot(null);
+      setSaving(false);
     }
   };
 
-  const handleChange = (field: keyof EnvSettings, value: string) => {
-    setSettings(prev => ({ ...prev, [field]: value.trim() }));
+  const discard = () => {
+    setDraft(stored);
+    setResult(null);
+    setConfirmSecret(false);
   };
 
-  const handleSave = async () => {
-    setLoading(true);
+  const testBot = async (b: BotDef) => {
+    const botToken = (draft[b.token.key] ?? '').trim();
+    const chatId = (draft[b.chat.key] ?? '').trim();
+    if (!botToken || !chatId) {
+      setTestResults((r) => ({ ...r, [b.id]: { ok: false, text: 'Enter the bot token and the chat ID first.' } }));
+      return;
+    }
+    setTesting(b.id);
+    setTestResults((r) => ({ ...r, [b.id]: null }));
     try {
-      const response = await fetch('/api/admin/environment', {
+      const res = await fetch('/api/admin/telegram/test', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ botToken, chatId, botName: b.name }),
       });
-
-      if (response.ok) {
-        toast.success('Settings saved successfully!');
-      } else {
-        const data = await response.json();
-        toast.error(data.message || 'Failed to save settings');
-      }
-    } catch (error) {
-      toast.error('Failed to save settings');
-      console.error(error);
+      let data: any = null;
+      try {
+        data = JSON.parse(await res.text());
+      } catch {}
+      setTestResults((r) => ({
+        ...r,
+        [b.id]: {
+          ok: !!data?.success,
+          text: String(data?.message || data?.error || `The test did not run: the server answered ${res.status}.`),
+        },
+      }));
+    } catch {
+      setTestResults((r) => ({ ...r, [b.id]: { ok: false, text: 'The test did not run: the request did not reach the server.' } }));
     } finally {
-      setLoading(false);
+      setTesting(null);
     }
   };
 
-  const toggleSecret = (field: string) => {
-    setShowSecrets(prev => ({ ...prev, [field]: !prev[field] }));
-  };
+  const field = (f: FieldDef, className?: string) => (
+    <EnvField
+      key={f.key}
+      def={f}
+      className={className}
+      value={draft[f.key] ?? ''}
+      changed={isChanged(f.key)}
+      shown={!!shown[f.key]}
+      cssMask={cssMask}
+      onChange={(v) => change(f.key, v)}
+      onToggle={() => setShown((s) => ({ ...s, [f.key]: !s[f.key] }))}
+    />
+  );
+
+  const tab = TABS.find((t) => t.id === activeTab)!;
 
   return (
-    <AdminShell title="Environment Settings">
-      <div className="mb-8">
-        <h1 className="heading-xl text-gradient mb-2">Environment Configuration</h1>
-        <p className="text-text-secondary">Application settings are stored in the site database. Changes to NEXT_PUBLIC_* and NEXTAUTH_* values apply after the next build and restart.</p>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2 mb-6 border-b border-dark-border overflow-x-auto">
-        {[
-          { key: 'auth', label: 'Auth', icon: FaKey },
-          { key: 'google', label: 'Google', icon: FaKey },
-          { key: 'cloudflare', label: 'Cloudflare', icon: FaKey },
-          { key: 'email', label: 'Email', icon: FaEnvelope },
-          { key: 'recaptcha', label: 'reCAPTCHA', icon: FaRobot },
-          { key: 'telegram', label: 'Telegram', icon: FaRobot },
-          { key: 'site', label: 'Site', icon: FaKey },
-        ].map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key as Tab)}
-            className={`px-4 py-3 font-semibold whitespace-nowrap transition-colors ${
-              activeTab === tab.key
-                ? 'text-cyber-cyan border-b-2 border-cyber-cyan'
-                : 'text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Content */}
-      <div className="space-y-6 mb-8">
-        {/* Auth Tab */}
-        {activeTab === 'auth' && (
-          <>
-            <div className="card-dark p-6">
-              <label className="block text-lg font-bold text-text-primary mb-2">NextAuth URL</label>
-              <input
-                type="text"
-                value={settings.nextauthUrl}
-                onChange={(e) => handleChange('nextauthUrl', e.target.value)}
-                placeholder="https://example.com"
-                className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-cyber-green"
-              />
-              <p className="text-xs text-text-secondary mt-2">Your site URL for authentication</p>
-            </div>
-
-            <div className="card-dark p-6">
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-lg font-bold text-text-primary">NextAuth Secret</label>
-                <button onClick={() => toggleSecret('nextauthSecret')} aria-label={showSecrets['nextauthSecret'] ? 'Hide NextAuth Secret' : 'Show NextAuth Secret'} className="text-text-secondary">
-                  {showSecrets['nextauthSecret'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                </button>
-              </div>
-              <input
-                type={showSecrets['nextauthSecret'] ? 'text' : 'password'}
-                value={settings.nextauthSecret}
-                onChange={(e) => handleChange('nextauthSecret', e.target.value)}
-                placeholder="Generate with: openssl rand -base64 32"
-                className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-red-500"
-              />
-              <p className="text-xs text-text-secondary mt-2">Keep this secret! Generate new with openssl rand -base64 32</p>
-            </div>
-          </>
-        )}
-
-        {/* Google Tab */}
-        {activeTab === 'google' && (
-          <>
-            {/* GA4 fields */}
-            {[
-              { field: 'ga4PropertyId' as const, label: 'GA4 Property ID', placeholder: '123456789' },
-              { field: 'ga4ServiceAccountEmail' as const, label: 'Service Account Email', placeholder: 'service-account@project.iam.gserviceaccount.com' },
-              { field: 'ga4KeyId' as const, label: 'Key ID', placeholder: 'abc123...' },
-              { field: 'ga4ProjectId' as const, label: 'Project ID', placeholder: 'my-project' },
-            ].map(({ field, label, placeholder }) => (
-              <div key={field} className="card-dark p-6">
-                <label className="block text-lg font-bold text-text-primary mb-2">{label}</label>
-                <input
-                  type="text"
-                  value={settings[field]}
-                  onChange={(e) => handleChange(field, e.target.value)}
-                  placeholder={placeholder}
-                  className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-cyber-cyan"
-                />
-              </div>
-            ))}
-
-            {/* Private Key */}
-            <div className="card-dark p-6">
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-lg font-bold text-text-primary">GA4 Private Key</label>
-                <button onClick={() => toggleSecret('ga4PrivateKey')} aria-label={showSecrets['ga4PrivateKey'] ? 'Hide GA4 Private Key' : 'Show GA4 Private Key'} className="text-text-secondary">
-                  {showSecrets['ga4PrivateKey'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                </button>
-              </div>
-              <textarea
-                value={settings.ga4PrivateKey}
-                onChange={(e) => handleChange('ga4PrivateKey', e.target.value)}
-                placeholder="-----BEGIN RSA PRIVATE KEY-----..."
-                className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-red-500 font-mono text-xs h-32 resize-none"
-              />
-            </div>
-          </>
-        )}
-
-        {/* Cloudflare Tab */}
-        {activeTab === 'cloudflare' && (
-          <>
-            {[
-              { field: 'cloudflareApiToken' as const, label: 'API Token', secret: true },
-              { field: 'cloudflareZoneId' as const, label: 'Zone ID', secret: false },
-              { field: 'cloudflareAccountId' as const, label: 'Account ID', secret: false },
-              { field: 'cloudflareTurnstileSiteKey' as const, label: 'Turnstile Site Key', secret: false },
-              { field: 'cloudflareTurnstileSecretKey' as const, label: 'Turnstile Secret Key', secret: true },
-            ].map(({ field, label, secret }) => (
-              <div key={field} className="card-dark p-6">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-lg font-bold text-text-primary">{label}</label>
-                  {secret && (
-                    <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                      {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  )}
-                </div>
-                <input
-                  type={secret && !showSecrets[field] ? 'password' : 'text'}
-                  value={settings[field]}
-                  onChange={(e) => handleChange(field, e.target.value)}
-                  className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-orange-500"
-                />
-              </div>
-            ))}
-          </>
-        )}
-
-        {/* Email Tab */}
-        {activeTab === 'email' && (
-          <>
-            <div className="mb-6 p-4 bg-dark-lighter border border-dark-border rounded-lg">
-              <h3 className="text-lg font-bold text-cyber-cyan mb-2">Email Configuration</h3>
-              <p className="text-text-secondary text-sm">Choose either SMTP (Gmail, etc.) or Office 365 OAuth2 (modern authentication)</p>
-            </div>
-            
-            <div className="mb-6 p-4 bg-dark-lighter border border-cyber-cyan rounded-lg">
-              <h4 className="text-md font-bold text-cyber-cyan mb-4">SMTP Configuration (Gmail, Outlook, etc.)</h4>
-              {[
-                { field: 'smtpHost' as const, label: 'SMTP Host', placeholder: 'smtp.gmail.com' },
-                { field: 'smtpPort' as const, label: 'SMTP Port', placeholder: '587' },
-                { field: 'smtpUser' as const, label: 'SMTP User', placeholder: 'your-email@gmail.com' },
-                { field: 'smtpPass' as const, label: 'SMTP Password', secret: true, placeholder: 'Your app password' },
-              ].map(({ field, label, placeholder, secret }) => (
-                <div key={field} className="card-dark p-6 mb-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-lg font-bold text-text-primary">{label}</label>
-                    {secret && (
-                      <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                        {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type={secret && !showSecrets[field] ? 'password' : 'text'}
-                    value={settings[field]}
-                    onChange={(e) => handleChange(field, e.target.value)}
-                    placeholder={placeholder}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="mb-6 p-4 bg-dark-lighter border border-cyber-green rounded-lg">
-              <h4 className="text-md font-bold text-cyber-green mb-4">Office 365 OAuth2 (Modern Authentication)</h4>
-              <p className="text-text-secondary text-xs mb-4">Get these from: <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer" className="text-cyber-cyan hover:underline">Microsoft Entra Admin Center</a> → App registrations</p>
-              {[
-                { field: 'office365TenantId' as const, label: 'Tenant ID', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' },
-                { field: 'office365ClientId' as const, label: 'Client ID (Application ID)', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' },
-                { field: 'office365ClientSecret' as const, label: 'Client Secret', secret: true, placeholder: 'Your client secret value' },
-                { field: 'office365RefreshToken' as const, label: 'Refresh Token', secret: true, placeholder: 'Obtained after first authentication' },
-              ].map(({ field, label, placeholder, secret }) => (
-                <div key={field} className="card-dark p-6 mb-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-lg font-bold text-text-primary">{label}</label>
-                    {secret && (
-                      <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                        {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type={secret && !showSecrets[field] ? 'password' : 'text'}
-                    value={settings[field]}
-                    onChange={(e) => handleChange(field, e.target.value)}
-                    placeholder={placeholder}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-green-500"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="card-dark p-6">
-              <label className="block text-lg font-bold text-text-primary mb-2">Contact Email (Reply-To)</label>
-              <input
-                type="text"
-                value={settings.contactEmail}
-                onChange={(e) => handleChange('contactEmail', e.target.value)}
-                placeholder="admin@example.com"
-                className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-blue-500"
-              />
-            </div>
-          </>
-        )}
-
-        {/* Disabled old code section - keeping for reference */}
-        {false && (
-          <>
-            {[
-              { field: 'smtpHost' as const, label: 'SMTP Host', placeholder: 'smtp.gmail.com' },
-              { field: 'smtpPort' as const, label: 'SMTP Port', placeholder: '587' },
-              { field: 'smtpUser' as const, label: 'SMTP User', placeholder: 'your-email@gmail.com' },
-              { field: 'smtpPass' as const, label: 'SMTP Password', secret: true, placeholder: 'Your app password' },
-              { field: 'contactEmail' as const, label: 'Contact Email', placeholder: 'admin@example.com' },
-            ].map(({ field, label, placeholder, secret }) => (
-              <div key={field} className="card-dark p-6">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-lg font-bold text-text-primary">{label}</label>
-                  {secret && (
-                    <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                      {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  )}
-                </div>
-                <input
-                  type={secret && !showSecrets[field] ? 'password' : 'text'}
-                  value={settings[field]}
-                  onChange={(e) => handleChange(field, e.target.value)}
-                  placeholder={placeholder}
-                  className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            ))}
-          </>
-        )}
-
-        {/* reCAPTCHA Tab */}
-        {activeTab === 'recaptcha' && (
-          <>
-            {[
-              { field: 'recaptchaSiteKey' as const, label: 'reCAPTCHA Site Key' },
-              { field: 'recaptchaSecretKey' as const, label: 'reCAPTCHA Secret Key', secret: true },
-            ].map(({ field, label, secret }) => (
-              <div key={field} className="card-dark p-6">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-lg font-bold text-text-primary">{label}</label>
-                  {secret && (
-                    <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                      {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  )}
-                </div>
-                <input
-                  type={secret && !showSecrets[field] ? 'password' : 'text'}
-                  value={settings[field]}
-                  onChange={(e) => handleChange(field, e.target.value)}
-                  className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-purple-500"
-                />
-              </div>
-            ))}
-          </>
-        )}
-
-        {/* Telegram Tab */}
-        {activeTab === 'telegram' && (
-          <>
-            {/* Resume Bot */}
-            <div className="card-dark p-6 border-l-4 border-purple-500">
-              <h3 className="text-lg font-bold text-purple-400 mb-4">Resume/Careers Bot</h3>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-md font-bold text-text-primary">Bot Token</label>
-                    <button onClick={() => toggleSecret('telegramResumeBotToken')} aria-label={showSecrets['telegramResumeBotToken'] ? 'Hide Resume Bot token' : 'Show Resume Bot token'} className="text-text-secondary">
-                      {showSecrets['telegramResumeBotToken'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <input
-                    type={showSecrets['telegramResumeBotToken'] ? 'text' : 'password'}
-                    value={settings.telegramResumeBotToken}
-                    onChange={(e) => handleChange('telegramResumeBotToken', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-md font-bold text-text-primary mb-2">Chat ID</label>
-                  <input
-                    type="text"
-                    value={settings.telegramResumeChatId}
-                    onChange={(e) => handleChange('telegramResumeChatId', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-                <button
-                  onClick={() => testTelegramBot('resume', 'telegramResumeBotToken', 'telegramResumeChatId', 'Resume Bot')}
-                  disabled={testingBot === 'resume'}
-                  className="btn-secondary w-full disabled:opacity-50"
-                >
-                  {testingBot === 'resume' ? 'Testing...' : 'Test Resume Bot'}
-                </button>
-              </div>
-            </div>
-
-            {/* Contact Bot */}
-            <div className="card-dark p-6 border-l-4 border-cyan-500">
-              <h3 className="text-lg font-bold text-cyan-400 mb-4">Contact Form Bot</h3>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-md font-bold text-text-primary">Bot Token</label>
-                    <button onClick={() => toggleSecret('telegramContactBotToken')} aria-label={showSecrets['telegramContactBotToken'] ? 'Hide Contact Bot token' : 'Show Contact Bot token'} className="text-text-secondary">
-                      {showSecrets['telegramContactBotToken'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <input
-                    type={showSecrets['telegramContactBotToken'] ? 'text' : 'password'}
-                    value={settings.telegramContactBotToken}
-                    onChange={(e) => handleChange('telegramContactBotToken', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-md font-bold text-text-primary mb-2">Chat ID</label>
-                  <input
-                    type="text"
-                    value={settings.telegramContactChatId}
-                    onChange={(e) => handleChange('telegramContactChatId', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <button
-                  onClick={() => testTelegramBot('contact', 'telegramContactBotToken', 'telegramContactChatId', 'Contact Bot')}
-                  disabled={testingBot === 'contact'}
-                  className="btn-secondary w-full disabled:opacity-50"
-                >
-                  {testingBot === 'contact' ? 'Testing...' : 'Test Contact Bot'}
-                </button>
-              </div>
-            </div>
-
-            {/* Backup Bot */}
-            <div className="card-dark p-6 border-l-4 border-green-500">
-              <h3 className="text-lg font-bold text-green-400 mb-4">Backup Notifications Bot</h3>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-md font-bold text-text-primary">Bot Token</label>
-                    <button onClick={() => toggleSecret('telegramBackupBotToken')} aria-label={showSecrets['telegramBackupBotToken'] ? 'Hide Backup Bot token' : 'Show Backup Bot token'} className="text-text-secondary">
-                      {showSecrets['telegramBackupBotToken'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <input
-                    type={showSecrets['telegramBackupBotToken'] ? 'text' : 'password'}
-                    value={settings.telegramBackupBotToken}
-                    onChange={(e) => handleChange('telegramBackupBotToken', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-green-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-md font-bold text-text-primary mb-2">Chat ID</label>
-                  <input
-                    type="text"
-                    value={settings.telegramBackupChatId}
-                    onChange={(e) => handleChange('telegramBackupChatId', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-green-500"
-                  />
-                </div>
-                <button
-                  onClick={() => testTelegramBot('backup', 'telegramBackupBotToken', 'telegramBackupChatId', 'Backup Bot')}
-                  disabled={testingBot === 'backup'}
-                  className="btn-secondary w-full disabled:opacity-50"
-                >
-                  {testingBot === 'backup' ? 'Testing...' : 'Test Backup Bot'}
-                </button>
-              </div>
-            </div>
-
-            {/* Login Alert Bot */}
-            <div className="card-dark p-6 border-l-4 border-yellow-500">
-              <h3 className="text-lg font-bold text-yellow-400 mb-4">Login Alert Bot</h3>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-md font-bold text-text-primary">Bot Token</label>
-                    <button onClick={() => toggleSecret('telegramLoginAlertBotToken')} aria-label={showSecrets['telegramLoginAlertBotToken'] ? 'Hide Login Alert Bot token' : 'Show Login Alert Bot token'} className="text-text-secondary">
-                      {showSecrets['telegramLoginAlertBotToken'] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <input
-                    type={showSecrets['telegramLoginAlertBotToken'] ? 'text' : 'password'}
-                    value={settings.telegramLoginAlertBotToken}
-                    onChange={(e) => handleChange('telegramLoginAlertBotToken', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-yellow-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-md font-bold text-text-primary mb-2">Chat ID</label>
-                  <input
-                    type="text"
-                    value={settings.telegramLoginAlertChatId}
-                    onChange={(e) => handleChange('telegramLoginAlertChatId', e.target.value)}
-                    className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-yellow-500"
-                  />
-                </div>
-                <button
-                  onClick={() => testTelegramBot('login', 'telegramLoginAlertBotToken', 'telegramLoginAlertChatId', 'Login Alert Bot')}
-                  disabled={testingBot === 'login'}
-                  className="btn-secondary w-full disabled:opacity-50"
-                >
-                  {testingBot === 'login' ? 'Testing...' : 'Test Login Alert Bot'}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* Site Tab */}
-        {activeTab === 'site' && (
-          <>
-            {[
-              { field: 'siteUrl' as const, label: 'Site URL', placeholder: 'https://example.com' },
-              { field: 'bookingUrl' as const, label: 'Booking URL', placeholder: 'https://outlook.office.com/...' },
-              { field: 'gaId' as const, label: 'Google Analytics ID', placeholder: 'G-XXXXXXXXXX' },
-              { field: 'gtmId' as const, label: 'Google Tag Manager ID', placeholder: 'GTM-XXXXXXX' },
-              { field: 'ipinfoToken' as const, label: 'IPInfo Token', secret: true, placeholder: 'Your IPInfo token' },
-            ].map(({ field, label, placeholder, secret }) => (
-              <div key={field} className="card-dark p-6">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-lg font-bold text-text-primary">{label}</label>
-                  {secret && (
-                    <button onClick={() => toggleSecret(field)} aria-label={`${showSecrets[field] ? 'Hide' : 'Show'} ${label}`} className="text-text-secondary">
-                      {showSecrets[field] ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                  )}
-                </div>
-                <input
-                  type={secret && !showSecrets[field] ? 'password' : 'text'}
-                  value={settings[field]}
-                  onChange={(e) => handleChange(field, e.target.value)}
-                  placeholder={placeholder}
-                  className="w-full px-4 py-2 bg-dark-lighter border border-dark-border rounded-lg text-text-primary focus:outline-none focus:border-green-500"
-                />
-              </div>
-            ))}
-          </>
-        )}
-      </div>
-
-      {/* Save Button */}
-      <div className="flex gap-4">
-        <button
-          onClick={handleSave}
-          disabled={loading}
-          className="btn-primary flex items-center space-x-2 disabled:opacity-50"
-        >
-          <FaCheck aria-hidden="true" />
-          <span>{loading ? 'Saving...' : 'Save All Settings'}</span>
-        </button>
-        <button
-          onClick={loadSettings}
-          disabled={loading}
-          className="btn-secondary flex items-center space-x-2 disabled:opacity-50"
-        >
-          <FaSync className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-          <span>Reload from Server</span>
-        </button>
-      </div>
-
-      {/* Warning */}
-      <div className="mt-8 flex items-start gap-3 rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-4 text-sm">
-        <FaExclamationTriangle className="text-yellow-400 shrink-0 mt-0.5" aria-hidden="true" />
-        <p className="text-text-secondary">
-          <strong className="font-semibold text-yellow-300">Warning:</strong> All settings are sensitive credentials. Change these carefully and never share them. After saving NEXT_PUBLIC_* or NEXTAUTH_* values, rebuild and restart the application.
+    <AdminShell title="Environment settings">
+      <div className="mb-5">
+        <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1.5 text-sm text-text-muted">
+          <Link href="/admin/settings?tab=advanced" className="inline-flex min-h-[32px] items-center text-cyber-cyan hover:underline">
+            Settings
+          </Link>
+          <FaChevronRight className="text-[10px]" aria-hidden="true" />
+          <span>Environment</span>
+        </nav>
+        <h1 className="heading-xl">Environment settings</h1>
+        <p className="text-text-secondary text-sm mt-1">
+          Values the site is built and started with, kept in the site database. A field marked “after the next
+          deploy” takes effect once the site is rebuilt.
         </p>
       </div>
+
+      <div role="tablist" aria-label="Environment sections" className="flex gap-1 border-b border-dark-border mb-6 overflow-x-auto">
+        {TABS.map(({ id, label }) => {
+          const selected = activeTab === id;
+          const pending = TAB_FIELDS[id].filter((f) => isChanged(f.key)).length;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`env-tab-${id}`}
+              aria-selected={selected}
+              aria-controls="env-panel"
+              onClick={() => setActiveTab(id)}
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 px-3.5 -mb-px border-b-2 text-sm font-semibold whitespace-nowrap ${
+                selected
+                  ? 'border-[var(--adm-accent)] text-[var(--adm-accent)]'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {label}
+              {pending > 0 && (
+                <span className="rounded-full bg-yellow-500/15 px-1.5 py-px text-[11px] font-semibold text-yellow-300">
+                  <span className="sr-only">unsaved: </span>
+                  {pending}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading ? (
+        <p className="flex items-center gap-2 text-sm text-text-secondary">
+          <FaSpinner className="animate-spin" aria-hidden="true" /> Loading settings…
+        </p>
+      ) : loadError ? (
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              loadSettings();
+            }}
+            className="btn-secondary mt-3 min-h-[44px]"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <form
+          noValidate
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <div role="tabpanel" id="env-panel" aria-labelledby={`env-tab-${activeTab}`} className="space-y-5">
+            {activeTab !== 'telegram' &&
+              tab.groups.map((g, i) => (
+                <section key={i} className="card-cyber p-5">
+                  {g.title && <h2 className="heading-md">{g.title}</h2>}
+                  {g.text && <p className="text-sm text-text-muted mt-1">{g.text}</p>}
+                  <div className={`grid gap-4 md:grid-cols-2 md:items-start${g.title || g.text ? ' mt-4' : ''}`}>
+                    {g.fields.map((f) => field(f, f.long ? 'md:col-span-2' : undefined))}
+                  </div>
+                </section>
+              ))}
+
+            {activeTab === 'telegram' && (
+              <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+                {BOTS.map((b) => {
+                  const res = testResults[b.id];
+                  return (
+                    <section key={b.id} className="card-cyber p-5">
+                      <h2 className="heading-md">{b.name}</h2>
+                      <p className="text-sm text-text-muted mt-1">{b.text}</p>
+                      <div className="mt-4 space-y-4">
+                        {field(b.token)}
+                        {field(b.chat)}
+                      </div>
+                      {res && (
+                        <div
+                          role={res.ok ? 'status' : 'alert'}
+                          className={`mt-3 flex items-start gap-2 rounded border px-3 py-2 text-sm ${
+                            res.ok ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-red-500/30 bg-red-500/10 text-red-300'
+                          }`}
+                        >
+                          <span className="mt-0.5 shrink-0">
+                            {res.ok ? <FaCheckCircle aria-hidden="true" /> : <FaTimesCircle aria-hidden="true" />}
+                          </span>
+                          <span className="min-w-0 break-words">{res.text}</span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => testBot(b)}
+                        disabled={testing === b.id}
+                        className="btn-secondary mt-4 min-h-[44px] w-full sm:w-auto"
+                      >
+                        {testing === b.id ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaFlask aria-hidden="true" />}
+                        {testing === b.id ? 'Sending…' : 'Send a test message'}
+                      </button>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+
+            <p className="text-sm text-text-muted">
+              Keys for other services are on the{' '}
+              <Link href="/admin/settings?tab=integrations" className="text-cyber-cyan hover:underline">
+                Integrations
+              </Link>{' '}
+              tab.
+            </p>
+          </div>
+
+          {/* Stays at the bottom of the screen; one Save covers every tab. */}
+          <div className="sticky bottom-0 z-30 -mx-4 mt-5 border-t border-dark-border bg-[var(--adm-bg)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+            {confirmSecret ? (
+              <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <p className="flex min-w-0 flex-1 basis-64 items-start gap-2 text-sm text-yellow-200">
+                  <FaExclamationTriangle className="mt-0.5 shrink-0 text-yellow-400" aria-hidden="true" />
+                  <span>
+                    You changed the sign-in secret. Everyone will be signed out, and nobody can sign in again until the
+                    site is rebuilt.
+                  </span>
+                </p>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" onClick={() => setConfirmSecret(false)} className="btn-secondary min-h-[44px]">
+                    Cancel
+                  </button>
+                  <button type="button" onClick={() => save(true)} className="btn-danger min-h-[44px]">
+                    Save anyway
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {result && (!result.ok || result.text !== 'Saved') && (
+                  <p role={result.ok ? 'status' : 'alert'} className={`mb-2 text-sm ${result.ok ? 'text-green-300' : 'text-red-300'}`}>
+                    {result.text}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-3">
+                  <p role="status" className={`min-w-0 text-sm ${dirty ? 'text-yellow-300' : result?.ok ? 'text-green-300' : 'text-text-muted'}`}>
+                    {saving ? (
+                      'Saving…'
+                    ) : dirty ? (
+                      `${changedKeys.length} unsaved ${changedKeys.length === 1 ? 'change' : 'changes'}`
+                    ) : result?.ok ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <FaCheckCircle aria-hidden="true" /> Saved
+                      </span>
+                    ) : (
+                      'No changes'
+                    )}
+                  </p>
+                  <div className="flex shrink-0 gap-2">
+                    <button type="button" onClick={discard} disabled={!dirty || saving} className="btn-secondary min-h-[44px]">
+                      Discard
+                    </button>
+                    <button type="submit" disabled={!dirty || saving} className="btn-primary min-h-[44px]">
+                      {saving ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaSave aria-hidden="true" />}
+                      {saving ? 'Saving…' : 'Save changes'}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </form>
+      )}
     </AdminShell>
+  );
+}
+
+function EnvField({
+  def,
+  value,
+  changed,
+  shown,
+  cssMask,
+  className,
+  onChange,
+  onToggle,
+}: {
+  def: FieldDef;
+  value: string;
+  changed: boolean;
+  shown: boolean;
+  cssMask: boolean;
+  className?: string;
+  onChange: (value: string) => void;
+  onToggle: () => void;
+}) {
+  const id = `env-${def.key}`;
+  const masked = !!def.secret && !shown;
+  const hint = [def.hint, def.build ? 'Takes effect after the next deploy.' : ''].filter(Boolean).join(' ');
+  // Asks browsers and password managers to leave these fields alone.
+  const noAutofill = {
+    autoComplete: 'off',
+    autoCorrect: 'off',
+    autoCapitalize: 'off',
+    spellCheck: false,
+    'data-1p-ignore': 'true',
+    'data-lpignore': 'true',
+    'data-bwignore': 'true',
+    'data-form-type': 'other',
+  } as const;
+  const control = `input${masked && cssMask ? ' adm-secret-mask' : ''}`;
+
+  return (
+    <div className={className}>
+      <div className="mb-1.5 flex items-start justify-between gap-2">
+        <label htmlFor={id} className="min-w-0 text-sm font-medium text-text-primary">
+          {def.label}
+          <code className="block break-all text-xs font-normal text-text-muted">{def.envVar}</code>
+        </label>
+        {changed && (
+          <span className="shrink-0 rounded bg-yellow-500/15 px-1.5 py-px text-xs font-medium text-yellow-300">Changed</span>
+        )}
+      </div>
+      <div className="relative">
+        {def.long ? (
+          <textarea
+            id={id}
+            name={`setting-${def.envVar.toLowerCase()}`}
+            rows={5}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={def.placeholder}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            {...noAutofill}
+            className={`${control} font-mono${def.secret ? ' !pr-11' : ''}`}
+          />
+        ) : (
+          <input
+            id={id}
+            name={`setting-${def.envVar.toLowerCase()}`}
+            type={masked && !cssMask ? 'password' : 'text'}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={def.placeholder}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            {...noAutofill}
+            autoComplete={masked && !cssMask ? 'new-password' : 'off'}
+            className={`${control} min-h-[44px]${def.secret ? ' !pr-11' : ''}`}
+          />
+        )}
+        {def.secret && (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={shown ? `Hide ${def.label}` : `Show ${def.label}`}
+            aria-pressed={shown}
+            className={`absolute right-0 top-0 inline-flex w-11 items-center justify-center text-sm text-text-muted hover:text-cyber-cyan ${
+              def.long ? 'h-11' : 'h-full'
+            }`}
+          >
+            {shown ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
+          </button>
+        )}
+      </div>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }
