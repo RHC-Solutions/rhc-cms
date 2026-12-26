@@ -230,7 +230,7 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: 'stripe',
     name: 'Stripe (payments)',
-    description: 'Card payments for the Store and Gift Cards. Add the webhook endpoint /api/store/webhook in your Stripe dashboard and paste its signing secret here. With no keys set, the store runs in demo mode (orders auto-confirm).',
+    description: 'Card payments. For the Store and Gift Cards, add the webhook endpoint /api/store/webhook in your Stripe dashboard and paste its signing secret here; with no keys set, the store runs in demo mode (orders auto-confirm). A feature that sets up its own endpoint says so on its own page and fills the signing secret in by itself: leave it empty for that. Test shows whether the key is Test or Live and what it is allowed to do.',
     dashboardLink: 'https://dashboard.stripe.com/apikeys',
     fields: [
       { envVar: 'STRIPE_SECRET_KEY', label: 'Secret key', type: 'secret', example: 'sk_live_…' },

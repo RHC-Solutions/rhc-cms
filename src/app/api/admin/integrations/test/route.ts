@@ -591,6 +591,120 @@ async function testFirsty(): Promise<TestResult> {
   }
 }
 
+/**
+ * Stripe: is the saved key real, is it Test or Live, and may it do what card
+ * payment needs? Nothing is created: the two "create" checks send a request
+ * Stripe must reject as invalid, and only look at whether the key was turned
+ * away for lack of rights (403) first.
+ */
+async function testStripe(): Promise<TestResult> {
+  const key = getSecret('STRIPE_SECRET_KEY').trim();
+  const pub = getSecret('STRIPE_PUBLISHABLE_KEY').trim();
+  const whsec = getSecret('STRIPE_WEBHOOK_SECRET').trim();
+  if (!key) return { ok: false, summary: 'Stripe is not set up', checks: [fail('Secret key', 'Add the secret key.')] };
+
+  const m = /^(sk|rk)_(test|live)_[A-Za-z0-9]{10,}$/.exec(key);
+  if (!m) {
+    const what = /^pk_/.test(key)
+      ? 'This is a publishable key (pk_…). The secret key starts with sk_ or rk_.'
+      : /^whsec_/.test(key)
+        ? 'This is a webhook signing secret (whsec_…). The secret key starts with sk_ or rk_.'
+        : 'This does not look like a Stripe secret key. It starts with sk_test_, sk_live_, rk_test_ or rk_live_.';
+    return { ok: false, summary: 'That is not a Stripe secret key', checks: [fail('Secret key', what)] };
+  }
+  const restricted = m[1] === 'rk';
+  const live = m[2] === 'live';
+  const modeName = live ? 'Live' : 'Test';
+
+  // A key never appears in what we show.
+  const masked = (t: string) => String(t || '').replace(/\b(sk|rk|pk|whsec)_[A-Za-z0-9_*]+/g, '<key>');
+  const call = async (method: 'GET' | 'POST', path: string, form?: Record<string, string>) => {
+    const res = await fetch(`https://api.stripe.com/v1${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${key}`, ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+      body: form ? new URLSearchParams(form).toString() : undefined,
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    return { status: res.status, data, message: masked(String(data?.error?.message || `HTTP ${res.status}`)) };
+  };
+
+  const checks: Check[] = [ok('Mode', live ? 'Live: every payment is a real charge' : 'Test: no real charges')];
+  try {
+    const [readPay, makePay, readHooks, makeHooks] = await Promise.all([
+      call('GET', '/checkout/sessions?limit=1'),
+      // Invalid on purpose (no such mode, nothing to sell): Stripe cannot create anything from it.
+      call('POST', '/checkout/sessions', { mode: 'connection_test_creates_nothing' }),
+      call('GET', '/webhook_endpoints?limit=100'),
+      // Invalid on purpose (not an address, no events).
+      call('POST', '/webhook_endpoints', { url: 'connection-test-creates-nothing' }),
+    ]);
+
+    if ([readPay, makePay, readHooks, makeHooks].some((r) => r.status === 401)) {
+      return {
+        ok: false,
+        summary: 'Stripe did not accept the key',
+        checks: [...checks, fail('Secret key', 'Stripe does not know this key. It may have been deleted or rolled, or copied incompletely. Create a new one and save it.')],
+      };
+    }
+    // Only an answer about the request itself shows that Stripe knows the key.
+    if (![readPay, makePay, readHooks, makeHooks].some((r) => [200, 400, 403].includes(r.status))) {
+      return { ok: false, summary: 'Stripe did not answer the test', checks: [...checks, fail('Stripe', `${readPay.message}. Try again in a minute.`)] };
+    }
+    checks.push(ok('Secret key', restricted ? 'Accepted. Restricted key: it can do only what was allowed when it was made' : 'Accepted. Standard key: full access to the account'));
+
+    // A deliberately invalid request: 403 = the key lacks the right, 400 = Stripe got as far as reading it.
+    const probe = (r: { status: number; message: string }, name: string, right: string, without: string): Check => {
+      if (r.status === 403) return fail(name, `Not allowed. Give the key "${right}" in Stripe. ${without}`);
+      if (r.status === 400) return ok(name, 'Not refused (checked with a request that creates nothing)');
+      return fail(name, `Could not tell: ${r.message}`);
+    };
+
+    const canCharge = probe(makePay, 'Take payments', 'Checkout Sessions: Write', 'Without it no payment page can be opened.');
+    checks.push(canCharge);
+
+    checks.push(
+      readPay.status === 200
+        ? ok('See payments', 'Allowed')
+        : readPay.status === 403
+          ? fail('See payments', 'Not allowed. Give the key "Checkout Sessions: Read" in Stripe.')
+          : fail('See payments', `Could not tell: ${readPay.message}`),
+    );
+
+    if (readHooks.status === 200) {
+      const hosts = (Array.isArray(readHooks.data?.data) ? readHooks.data.data : [])
+        .map((w: any) => { try { return new URL(String(w?.url)).host; } catch { return ''; } })
+        .filter(Boolean);
+      checks.push(ok('See webhook endpoints', hosts.length ? `${hosts.length} on the account: ${[...new Set(hosts)].join(', ')}` : 'None on the account yet'));
+    } else {
+      checks.push(fail('See webhook endpoints', readHooks.status === 403 ? 'Not allowed. Only needed for automatic set-up: give the key "Webhook Endpoints: Read", or add the endpoint by hand in Stripe.' : `Could not tell: ${readHooks.message}`));
+    }
+    checks.push(probe(makeHooks, 'Add webhook endpoints', 'Webhook Endpoints: Write', 'Only needed for automatic set-up: without it, add the endpoint by hand in Stripe.'));
+
+    if (pub) {
+      const pm = /^pk_(test|live)_/.exec(pub);
+      if (!pm) checks.push(fail('Publishable key', 'This is not a publishable key. It starts with pk_test_ or pk_live_.'));
+      else if ((pm[1] === 'live') !== live) checks.push(fail('Publishable key', `This is a ${pm[1] === 'live' ? 'Live' : 'Test'} key, but the secret key is ${modeName}. Use two keys from the same mode.`));
+      else checks.push(ok('Publishable key', `Matches (${modeName})`));
+    }
+    checks.push(
+      !whsec
+        ? fail('Webhook signing secret', 'Not set yet. Until it is, the site is not told when a payment succeeds.')
+        : /^whsec_/.test(whsec)
+          ? ok('Webhook signing secret', 'Set')
+          : fail('Webhook signing secret', 'This is not a signing secret. It starts with whsec_.'),
+    );
+
+    const notes = checks.some((c) => !c.ok);
+    if (!canCharge.ok) {
+      return { ok: false, summary: makePay.status === 403 ? `Stripe key works (${modeName}), but it cannot take payments` : 'Stripe test could not finish. Try again in a minute', checks };
+    }
+    return { ok: true, summary: `Stripe connected (${modeName}${restricted ? ', restricted key' : ''})${notes ? '. See the notes below' : ''}`, checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'Stripe test failed', checks: [...checks, fail('Network', masked(e?.message || 'Failed'))] };
+  }
+}
+
 async function testGitHub(): Promise<TestResult> {
   const token = getSecret('GITHUB_TOKEN');
   // The repository is the server checkout's own remote; the branch is the one chosen on the card.
@@ -668,6 +782,7 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   'buffer-social': testBuffer,
   github: testGitHub,
   firsty: testFirsty,
+  stripe: testStripe,
 };
 
 export async function POST(request: NextRequest) {
