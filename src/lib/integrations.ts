@@ -31,6 +31,11 @@ export interface IntegrationField {
   patternHint?: string;
   /** Optional: the integration works without this field, so an empty one is not flagged. */
   optional?: boolean;
+  /**
+   * Optional: the only values this field can take, shown as a choice instead of
+   * a typed value. With nothing stored, the choice shows `example` (the default).
+   */
+  options?: { value: string; label: string }[];
 }
 
 export interface Integration {
@@ -185,23 +190,24 @@ export const INTEGRATIONS: Integration[] = [
     id: 'firsty',
     name: 'Firsty (eSIMs)',
     description:
-      'Orders eSIMs and data plans for customers from Admin, eSIMs. Create a client ID and secret in the Firsty partner area, on the Integration page under API credentials. Test credentials work only in the Test environment, and live ones only in Live.',
-    dashboardLink: 'https://partner-area.test.firsty.app',
+      'Orders eSIMs and data plans for customers from Admin, eSIMs. The client ID and secret are created in the Firsty partner area: open Integration, then API credentials, and choose Create credentials. For real eSIMs use the live partner area (partner-area.firsty.app) and choose Live below; the test partner area (partner-area.test.firsty.app) gives Test credentials. Each pair works in its own environment only.',
+    dashboardLink: 'https://partner-area.firsty.app/api-credentials',
     fields: [
       {
-        envVar: 'FIRSTY_CLIENT_ID', label: 'Client ID', type: 'text', example: '123456',
-        description: 'The identifier that came with the secret below.',
+        envVar: 'FIRSTY_CLIENT_ID', label: 'Client ID', type: 'text',
+        description: 'Shown next to the secret when the credentials are created. Not the six-digit company reference.',
         pattern: '^[A-Za-z0-9_-]{1,64}$', patternHint: 'this is not a Firsty client ID. Nothing was saved.',
       },
       {
         envVar: 'FIRSTY_CLIENT_SECRET', label: 'Client secret', type: 'secret',
-        description: 'Shown once when the credentials are created. It stays on the server and is never sent to a browser.',
+        description: 'Shown once, when the credentials are created: copy it then. A lost one means creating new credentials.',
         pattern: '^[^\\s@]{20,}$', patternHint: 'this does not look like a Firsty client secret. Nothing was saved.',
       },
       {
         envVar: 'FIRSTY_MODE', label: 'Environment', type: 'text', example: 'test', optional: true,
-        description: 'test (the default) uses Firsty\'s test network. live orders real eSIMs, paid from the live balance.',
-        pattern: '^(test|live)$', patternHint: 'type test or live. Nothing was saved.',
+        description: 'Test uses Firsty\'s test network. Live orders real eSIMs, paid from the live balance. It has to match where the credentials were created.',
+        pattern: '^(test|live)$', patternHint: 'choose Test or Live. Nothing was saved.',
+        options: [{ value: 'test', label: 'Test' }, { value: 'live', label: 'Live (real eSIMs)' }],
       },
     ],
   },

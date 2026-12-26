@@ -555,9 +555,25 @@ async function testFirsty(): Promise<TestResult> {
     });
     const tokenBody: any = await auth.json().catch(() => ({}));
     if (!auth.ok || !tokenBody?.access_token) {
-      const why = auth.status === 401
-        ? `Firsty did not accept the client ID and secret for ${live ? 'Live' : 'Test'}. Test credentials only work in Test.`
+      let why = auth.status === 401
+        ? `Firsty did not accept the client ID and secret for ${live ? 'Live' : 'Test'}.`
         : String((Array.isArray(tokenBody?.errors) && tokenBody.errors.map((x: any) => x?.detail).filter(Boolean).join('; ')) || tokenBody?.detail || tokenBody?.title || `HTTP ${auth.status}`);
+      // The usual cause is a pair made in the other partner area. Ask Firsty's
+      // other environment (also a fixed host) so the answer can say so.
+      const otherBase = live ? 'https://connect.test.firsty.app/api/v3' : 'https://connect.firsty.app/api/v3';
+      const otherName = live ? 'Test' : 'Live';
+      try {
+        const other = await fetch(`${otherBase}/auth/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
+          signal: AbortSignal.timeout(TIMEOUT),
+        });
+        const otherBody: any = await other.json().catch(() => ({}));
+        if (other.ok && otherBody?.access_token) {
+          why = `These are ${otherName} credentials, but Environment is set to ${live ? 'Live' : 'Test'}. Choose ${otherName}, save, and test again.`;
+        }
+      } catch { /* the first answer stands */ }
       return { ok: false, summary: 'Firsty sign-in failed', checks: [...checks, fail('Sign-in', why)] };
     }
     checks.push(ok('Sign-in', 'Client ID and secret accepted'));

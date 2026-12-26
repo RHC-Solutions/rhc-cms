@@ -544,7 +544,22 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                     )}
                   </label>
 
-                  {isLong ? (
+                  {field.options ? (
+                    <select
+                      id={inputId}
+                      name={`setting-${field.envVar.toLowerCase()}`}
+                      value={draft || field.example || field.options[0].value}
+                      onChange={(e) => onChange(field.envVar, e.target.value)}
+                      aria-describedby={field.description ? `${inputId}-hint` : undefined}
+                      className="input min-h-[44px]"
+                    >
+                      {field.options.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : isLong ? (
                     <textarea
                       id={inputId}
                       value={draft}
