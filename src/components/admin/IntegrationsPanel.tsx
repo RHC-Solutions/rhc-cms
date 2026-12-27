@@ -15,7 +15,9 @@ import {
   FaSearch,
 } from 'react-icons/fa';
 import { INTEGRATIONS, type Integration, type IntegrationField } from '@adminpanel/lib/integrations';
+import { isSecretField, secretPreview } from '@adminpanel/lib/secret-preview';
 import GitHubWebLogin from './GitHubWebLogin';
+import ZohoConnect from './ZohoConnect';
 
 type ValueMap = Record<string, string>;
 type Message = { type: 'success' | 'error'; text: string };
@@ -24,6 +26,14 @@ interface TestCheck { name: string; ok: boolean; message: string; }
 interface TestResult { ok: boolean; summary: string; checks: TestCheck[]; }
 
 const INTEGRATIONS_WITHOUT_TESTS = new Set(['misc', 'cloudflare']);
+
+/**
+ * Saved secrets arrive from the server only as a preview (first and last 4
+ * characters). Their inputs start empty; typing a value replaces the saved one.
+ */
+const SECRET_KEYS = new Set(INTEGRATIONS.flatMap((i) => i.fields.filter(isSecretField).map((f) => f.envVar)));
+const draftsFrom = (values: ValueMap): ValueMap =>
+  Object.fromEntries(Object.entries(values).map(([k, v]) => [k, SECRET_KEYS.has(k) ? '' : v]));
 
 type CardStatus = { tone: 'ok' | 'part' | 'none'; label: string };
 const STATUS_TONE: Record<CardStatus['tone'], string> = {
@@ -72,6 +82,9 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
   const [githubLogin, setGithubLogin] = useState('');
   // Bumped after the GitHub card is saved, so its panel reads GitHub again.
   const [githubRefresh, setGithubRefresh] = useState(0);
+  // The Zoho CRM card is connected by its sign-in (a refresh token no field shows).
+  const [zohoConnected, setZohoConnected] = useState(false);
+  const [zohoRefresh, setZohoRefresh] = useState(0);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -79,7 +92,7 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setValues(data.values || {});
-      setDrafts(data.values || {});
+      setDrafts(draftsFrom(data.values || {}));
       setLoadFailed(false);
     } catch (err) {
       console.error('[Integrations] Failed to load config:', err);
@@ -97,6 +110,10 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
     fetch('/api/admin/integrations/github-login', { credentials: 'include', cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
+      .catch(() => {});
+    fetch('/api/admin/integrations/zoho-login', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setZohoConnected(Boolean(d?.connected)))
       .catch(() => {});
   }, []);
 
@@ -161,13 +178,18 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
       });
       const data = await readJson(res);
       if (res.ok && data?.success) {
-        setValues((p) => ({ ...p, ...updates }));
-        setDrafts((p) => ({ ...p, ...updates }));
+        // Secrets are kept here only as their preview, and their inputs empty again.
+        const shown = Object.fromEntries(
+          Object.entries(updates).map(([k, v]) => [k, SECRET_KEYS.has(k) ? secretPreview(v) : v]),
+        );
+        setValues((p) => ({ ...p, ...shown }));
+        setDrafts((p) => ({ ...p, ...draftsFrom(updates) }));
         setMessages((p) => ({
           ...p,
           [integration.id]: { type: 'success', text: data.message || 'Saved.' },
         }));
         if (integration.id === 'github') setGithubRefresh((n) => n + 1);
+        if (integration.id === 'zoho-crm') setZohoRefresh((n) => n + 1);
       } else {
         setMessages((p) => ({
           ...p,
@@ -310,6 +332,10 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
                       Not connected
                     </span>
                   )
+                ) : integration.id === 'zoho-crm' && status.tone === 'ok' ? (
+                  <span className={`ml-auto shrink-0 px-2 py-0.5 rounded text-xs font-semibold ${zohoConnected ? STATUS_TONE.ok : STATUS_TONE.part}`}>
+                    {zohoConnected ? 'Connected' : 'Not connected'}
+                  </span>
                 ) : (
                   <span className={`ml-auto shrink-0 px-2 py-0.5 rounded text-xs font-semibold ${STATUS_TONE[status.tone]}`}>
                     {status.label}
@@ -351,6 +377,18 @@ export default function IntegrationsPanel({ open = '' }: { open?: string } = {})
                           .then((d) => setGithubLogin(d?.signedIn ? String(d.login || '') : ''))
                           .catch(() => {});
                         handleTest(integration);
+                      }}
+                    />
+                  )}
+
+                  {integration.id === 'zoho-crm' && (
+                    <ZohoConnect
+                      refreshKey={zohoRefresh}
+                      onChange={(connected, message) => {
+                        setZohoConnected(connected);
+                        setTestResults((p) => ({ ...p, [integration.id]: null }));
+                        if (message) setMessages((p) => ({ ...p, [integration.id]: message }));
+                        if (connected) handleTest(integration);
                       }}
                     />
                   )}
@@ -514,6 +552,8 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
           <div className="grid gap-x-4 gap-y-3 md:grid-cols-2 items-start">
             {g.fields.map((field) => {
               const isSecret = field.type === 'secret';
+              // A saved secret's preview (first and last 4 characters), never the value.
+              const preview = isSecretField(field) ? (values[field.envVar] ?? '').trim() : '';
               const isLong = field.type === 'longtext';
               const isRevealed = revealed[field.envVar] ?? false;
               const draft = drafts[field.envVar] ?? '';
@@ -564,7 +604,7 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                       id={inputId}
                       value={draft}
                       onChange={(e) => onChange(field.envVar, e.target.value)}
-                      placeholder={field.example || ''}
+                      placeholder={preview ? 'Saved. Paste a new key here to replace it.' : field.example || ''}
                       autoComplete="off"
                       {...noAutofill}
                       rows={4}
@@ -579,7 +619,7 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                         name={`setting-${field.envVar.toLowerCase()}`}
                         value={draft}
                         onChange={(e) => onChange(field.envVar, e.target.value)}
-                        placeholder={field.example || ''}
+                        placeholder={preview ? `${preview}  (type to replace)` : field.example || ''}
                         autoComplete={inputType === 'password' ? 'new-password' : 'off'}
                         {...noAutofill}
                         aria-describedby={field.description ? `${inputId}-hint` : undefined}
@@ -599,6 +639,12 @@ function FieldGroup({ fields, drafts, values, revealed, onChange, onToggleReveal
                     </div>
                   )}
 
+                  {preview && (
+                    <p className="text-text-muted text-xs mt-1">
+                      Saved: <code dir="ltr" className="font-mono text-text-secondary">{preview}</code>
+                      {draft ? ' (will be replaced when you save)' : ''}
+                    </p>
+                  )}
                   {field.description && (
                     <p id={`${inputId}-hint`} className="text-text-muted text-xs mt-1">{field.description}</p>
                   )}

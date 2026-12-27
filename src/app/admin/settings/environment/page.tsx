@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import AdminShell from '@adminpanel/components/admin/AdminShell';
+import { isSecretField, secretPreview } from '@adminpanel/lib/secret-preview';
 import {
   FaCheckCircle,
   FaChevronRight,
@@ -181,6 +182,14 @@ const TAB_FIELDS: Record<TabId, FieldDef[]> = Object.fromEntries(
 ) as Record<TabId, FieldDef[]>;
 const ALL_FIELDS = Object.values(TAB_FIELDS).flat();
 const SECRET_KEY = 'nextauthSecret';
+/**
+ * Saved secrets arrive only as a preview (first and last 4 characters). Their
+ * inputs start empty; typing a value replaces the saved one.
+ */
+const isSecret = (f: FieldDef) => !!f.secret || isSecretField({ envVar: f.envVar });
+const SECRET_FIELD_KEYS = new Set(ALL_FIELDS.filter(isSecret).map((f) => f.key));
+const draftsFrom = (v: Values): Values =>
+  Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_FIELD_KEYS.has(k) ? '' : x]));
 
 type Result = { ok: boolean; text: string };
 
@@ -215,7 +224,7 @@ export default function EnvironmentSettingsPage() {
       const next: Values = {};
       for (const f of ALL_FIELDS) next[f.key] = typeof data[f.key] === 'string' ? data[f.key] : '';
       setStored(next);
-      setDraft(next);
+      setDraft(draftsFrom(next));
     } catch (e: any) {
       setLoadError(e?.message || 'The settings could not be loaded.');
     } finally {
@@ -285,8 +294,11 @@ export default function EnvironmentSettingsPage() {
         setResult({ ok: false, text: `Not saved: ${why}.` });
         return;
       }
-      setStored((s) => ({ ...s, ...changes }));
-      setDraft((d) => ({ ...d, ...changes }));
+      setStored((s) => ({
+        ...s,
+        ...Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, SECRET_FIELD_KEYS.has(k) ? secretPreview(v) : v])),
+      }));
+      setDraft((d) => ({ ...d, ...draftsFrom(changes) }));
       const needsDeploy = ALL_FIELDS.some((f) => f.build && f.key in changes);
       setResult({
         ok: true,
@@ -345,6 +357,7 @@ export default function EnvironmentSettingsPage() {
       def={f}
       className={className}
       value={draft[f.key] ?? ''}
+      preview={SECRET_FIELD_KEYS.has(f.key) ? stored[f.key] ?? '' : ''}
       changed={isChanged(f.key)}
       shown={!!shown[f.key]}
       cssMask={cssMask}
@@ -554,6 +567,7 @@ export default function EnvironmentSettingsPage() {
 function EnvField({
   def,
   value,
+  preview,
   changed,
   shown,
   cssMask,
@@ -563,6 +577,8 @@ function EnvField({
 }: {
   def: FieldDef;
   value: string;
+  /** A saved secret's first and last 4 characters; '' when none is saved. */
+  preview: string;
   changed: boolean;
   shown: boolean;
   cssMask: boolean;
@@ -605,7 +621,7 @@ function EnvField({
             rows={5}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={def.placeholder}
+            placeholder={preview ? 'Saved. Paste a new value here to replace it.' : def.placeholder}
             aria-describedby={hint ? `${id}-hint` : undefined}
             {...noAutofill}
             className={`${control} font-mono${def.secret ? ' !pr-11' : ''}`}
@@ -617,7 +633,7 @@ function EnvField({
             type={masked && !cssMask ? 'password' : 'text'}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={def.placeholder}
+            placeholder={preview ? `${preview}  (type to replace)` : def.placeholder}
             aria-describedby={hint ? `${id}-hint` : undefined}
             {...noAutofill}
             autoComplete={masked && !cssMask ? 'new-password' : 'off'}
@@ -638,6 +654,12 @@ function EnvField({
           </button>
         )}
       </div>
+      {preview && (
+        <p className="mt-1 text-xs text-text-muted">
+          Saved: <code dir="ltr" className="font-mono text-text-secondary">{preview}</code>
+          {value ? ' (will be replaced when you save)' : ''}
+        </p>
+      )}
       {hint && (
         <p id={`${id}-hint`} className="mt-1 text-xs text-text-muted">
           {hint}

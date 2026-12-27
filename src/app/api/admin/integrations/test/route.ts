@@ -3,6 +3,7 @@ import { getToken } from 'next-auth/jwt';
 import nodemailer from 'nodemailer';
 import { getSecret } from '@adminpanel/lib/env';
 import { BRANCH_RE, DEFAULT_BRANCH, checkoutRepo, getGitHubLoginStatus, ghApi } from '@adminpanel/lib/github-login';
+import { getZohoStatus, zohoCrm } from '@adminpanel/lib/zoho-crm';
 
 interface Check {
   name: string;
@@ -713,6 +714,38 @@ async function testGitHub(): Promise<TestResult> {
   }
 }
 
+/** Read-only: refreshes the access token, reads the organization and one lead. */
+async function testZoho(): Promise<TestResult> {
+  const st = getZohoStatus();
+  if (!st.configured) {
+    return { ok: false, summary: 'Not configured', checks: [fail('Client', 'Save the client ID and client secret first')] };
+  }
+  if (!st.connected) {
+    return { ok: false, summary: 'Not connected', checks: [fail('Sign-in', 'Press Connect with Zoho')] };
+  }
+  const checks: Check[] = [];
+  try {
+    const org = await zohoCrm('GET', '/org');
+    const data: any = await org.json().catch(() => ({}));
+    if (!org.ok) {
+      return { ok: false, summary: 'Zoho rejected the request', checks: [fail('Organization', data?.message || data?.code || `HTTP ${org.status}`)] };
+    }
+    const o = data?.org?.[0];
+    checks.push(ok('Sign-in', `Connected (data center ${st.dataCenter})`));
+    checks.push(ok('Organization', o?.company_name ? `${o.company_name}${o.zgid ? ` (org ${o.zgid})` : ''}` : 'Readable'));
+    const leads = await zohoCrm('GET', '/Leads?fields=Last_Name&per_page=1');
+    if (leads.ok || leads.status === 204) checks.push(ok('Leads', 'The connection can read leads'));
+    else {
+      const l: any = await leads.json().catch(() => ({}));
+      checks.push(fail('Leads', l?.message || l?.code || `HTTP ${leads.status}`));
+    }
+    const allOk = checks.every((c) => c.ok);
+    return { ok: allOk, summary: allOk ? 'Connected to Zoho CRM' : 'Connected, but see below', checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'Zoho CRM test failed', checks: [...checks, fail('Connection', e?.message || 'Failed')] };
+  }
+}
+
 const HANDLERS: Record<string, () => Promise<TestResult>> = {
   telegram: testTelegram,
   smtp: testSmtp,
@@ -724,6 +757,7 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   pagespeed: testPageSpeed,
   brevo: testBrevo,
   hubspot: testHubSpot,
+  'zoho-crm': testZoho,
   'buffer-social': testBuffer,
   github: testGitHub,
   stripe: testStripe,

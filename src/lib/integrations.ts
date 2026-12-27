@@ -162,6 +162,34 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
+    id: 'zoho-crm',
+    name: 'Zoho CRM',
+    description:
+      'Sends website leads to Zoho CRM as Leads (matched on email, so a repeat visitor updates the same lead) with a note holding each submission. In api-console.zoho.com, add a "Server-based Application" client, paste the redirect URI shown below as its Authorized Redirect URI, save its client ID and secret here, then press Connect with Zoho.',
+    dashboardLink: 'https://api-console.zoho.com/',
+    fields: [
+      {
+        envVar: 'ZOHO_DATA_CENTER',
+        label: 'Data center',
+        example: 'com',
+        optional: true,
+        description: 'Where your Zoho account lives: the domain you sign in at (crm.zoho.eu means Europe).',
+        options: [
+          { value: 'com', label: 'United States (zoho.com)' },
+          { value: 'eu', label: 'Europe (zoho.eu)' },
+          { value: 'in', label: 'India (zoho.in)' },
+          { value: 'com.au', label: 'Australia (zoho.com.au)' },
+          { value: 'jp', label: 'Japan (zoho.jp)' },
+          { value: 'ca', label: 'Canada (zohocloud.ca)' },
+          { value: 'sa', label: 'Saudi Arabia (zoho.sa)' },
+          { value: 'com.cn', label: 'China (zoho.com.cn)' },
+        ],
+      },
+      { envVar: 'ZOHO_CLIENT_ID', label: 'Client ID', type: 'text', example: '1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', pattern: '^1000\\.[A-Z0-9]+$', patternHint: 'A Zoho client ID starts with 1000.' },
+      { envVar: 'ZOHO_CLIENT_SECRET', label: 'Client secret', type: 'secret', pattern: '^[A-Za-z0-9]{20,}$', patternHint: 'Paste the client secret from the Zoho API console (letters and digits only).' },
+    ],
+  },
+  {
     id: 'buffer-social',
     name: 'Social Autopilot (Buffer + AI)',
     description:

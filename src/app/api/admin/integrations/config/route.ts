@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@adminpanel/lib/auth/config';
 import { getSecret, setSecrets } from '@adminpanel/lib/env';
 import { INTEGRATION_FIELDS, MANAGED_SECRET_KEYS } from '@adminpanel/lib/integrations';
+import { isSecretField, secretPreview } from '@adminpanel/lib/secret-preview';
 
 const MAX_VALUE_LEN = 16 * 1024;
 
@@ -18,11 +19,15 @@ export async function GET() {
   const unauthorized = await requireAdmin();
   if (unauthorized) return unauthorized;
 
+  // Secrets go out only as a preview (first and last 4 characters); the full
+  // value never reaches the browser. Other settings are sent as they are.
   const values: Record<string, string> = {};
   for (const key of MANAGED_SECRET_KEYS) {
-    values[key] = getSecret(key);
+    const field = INTEGRATION_FIELDS.get(key);
+    const value = getSecret(key);
+    values[key] = field && isSecretField(field) ? secretPreview(value) : value;
   }
-  return NextResponse.json({ values });
+  return NextResponse.json({ values }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function POST(request: NextRequest) {
@@ -60,8 +65,10 @@ export async function POST(request: NextRequest) {
     }
     // Empty string => skip (don't clear). Use the dedicated DELETE flow if/when added.
     if (raw.trim() === '') continue;
-    // A value of the wrong shape is refused, and nothing in the request is saved.
     const field = INTEGRATION_FIELDS.get(key);
+    // A preview sent back (an old tab, a re-submitted form) is not a new key.
+    if (field && isSecretField(field) && (raw.includes('…') || /•{4}/.test(raw) || raw.trim() === 'PEM key saved')) continue;
+    // A value of the wrong shape is refused, and nothing in the request is saved.
     if (field?.pattern && !new RegExp(field.pattern).test(raw.trim())) {
       return NextResponse.json(
         { error: `${field.label}: ${field.patternHint || 'that value does not look right. Nothing was saved.'}` },

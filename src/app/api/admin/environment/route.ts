@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { getSecret, setEnvValue } from '@adminpanel/lib/env';
+import { isSecretField, secretPreview } from '@adminpanel/lib/secret-preview';
 
 async function requireAdmin(request: NextRequest) {
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
@@ -95,10 +96,12 @@ export async function GET(request: NextRequest) {
     const settings: EnvSettings = {} as EnvSettings;
 
     for (const [key, envVar] of Object.entries(ENV_VAR_MAPPING)) {
-      settings[key as keyof EnvSettings] = getSecret(envVar);
+      // Secrets go out only as a preview (first and last 4 characters).
+      const value = getSecret(envVar);
+      settings[key as keyof EnvSettings] = isSecretField({ envVar }) ? secretPreview(value) : value;
     }
 
-    return NextResponse.json(settings);
+    return NextResponse.json(settings, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     return NextResponse.json(
       { message: 'Failed to load configuration', error: String(error) },
@@ -117,6 +120,8 @@ export async function POST(request: NextRequest) {
     // Save all settings
     for (const [key, envVar] of Object.entries(ENV_VAR_MAPPING)) {
       const value = data[key as keyof EnvSettings];
+      // A preview sent back (an old tab) is not a new value.
+      if (value && isSecretField({ envVar }) && (value.includes('…') || /•{4}/.test(value) || value.trim() === 'PEM key saved')) continue;
       if (value) {
         setEnvValue(envVar, value);
       }
