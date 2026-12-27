@@ -536,61 +536,6 @@ async function testBuffer(): Promise<TestResult> {
   }
 }
 
-async function testFirsty(): Promise<TestResult> {
-  const clientId = getSecret('FIRSTY_CLIENT_ID').trim();
-  const clientSecret = getSecret('FIRSTY_CLIENT_SECRET').trim();
-  const live = getSecret('FIRSTY_MODE').trim().toLowerCase() === 'live';
-  if (!clientId || !clientSecret) {
-    return { ok: false, summary: 'Firsty is not set up', checks: [fail('Credentials', 'Add the client ID and the client secret.')] };
-  }
-  // Fixed hosts: the environment picks one, nothing typed is ever used as a URL.
-  const base = live ? 'https://connect.firsty.app/api/v3' : 'https://connect.test.firsty.app/api/v3';
-  const checks: Check[] = [ok('Environment', live ? 'Live' : 'Test')];
-  try {
-    const auth = await fetch(`${base}/auth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    const tokenBody: any = await auth.json().catch(() => ({}));
-    if (!auth.ok || !tokenBody?.access_token) {
-      let why = auth.status === 401
-        ? `Firsty did not accept the client ID and secret for ${live ? 'Live' : 'Test'}.`
-        : String((Array.isArray(tokenBody?.errors) && tokenBody.errors.map((x: any) => x?.detail).filter(Boolean).join('; ')) || tokenBody?.detail || tokenBody?.title || `HTTP ${auth.status}`);
-      // The usual cause is a pair made in the other partner area. Ask Firsty's
-      // other environment (also a fixed host) so the answer can say so.
-      const otherBase = live ? 'https://connect.test.firsty.app/api/v3' : 'https://connect.firsty.app/api/v3';
-      const otherName = live ? 'Test' : 'Live';
-      try {
-        const other = await fetch(`${otherBase}/auth/token`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
-          signal: AbortSignal.timeout(TIMEOUT),
-        });
-        const otherBody: any = await other.json().catch(() => ({}));
-        if (other.ok && otherBody?.access_token) {
-          why = `These are ${otherName} credentials, but Environment is set to ${live ? 'Live' : 'Test'}. Choose ${otherName}, save, and test again.`;
-        }
-      } catch { /* the first answer stands */ }
-      return { ok: false, summary: 'Firsty sign-in failed', checks: [...checks, fail('Sign-in', why)] };
-    }
-    checks.push(ok('Sign-in', 'Client ID and secret accepted'));
-    const cat = await fetch(`${base}/catalog/esim-variants`, {
-      headers: { Authorization: `Bearer ${tokenBody.access_token}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    const catBody: any = await cat.json().catch(() => ({}));
-    if (!cat.ok) return { ok: false, summary: 'Firsty catalogue failed', checks: [...checks, fail('Catalogue', String(catBody?.detail || catBody?.title || `HTTP ${cat.status}`))] };
-    const names = (Array.isArray(catBody?.data) ? catBody.data : []).map((v: any) => String(v?.esimVariant || '')).filter(Boolean);
-    checks.push(ok('Catalogue', names.length ? `eSIM types: ${names.join(', ')}` : 'No eSIM types listed'));
-    return { ok: true, summary: `Firsty connected (${live ? 'Live' : 'Test'})`, checks };
-  } catch (e: any) {
-    return { ok: false, summary: 'Firsty test failed', checks: [...checks, fail('Network', e?.message || 'Failed')] };
-  }
-}
-
 /**
  * Stripe: is the saved key real, is it Test or Live, and may it do what card
  * payment needs? Nothing is created: the two "create" checks send a request
@@ -781,7 +726,6 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   hubspot: testHubSpot,
   'buffer-social': testBuffer,
   github: testGitHub,
-  firsty: testFirsty,
   stripe: testStripe,
 };
 
