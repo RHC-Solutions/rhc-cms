@@ -187,31 +187,6 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
-    id: 'firsty',
-    name: 'Firsty (eSIMs)',
-    description:
-      'Orders eSIMs and data plans for customers from Admin, eSIMs. The client ID and secret are created in the Firsty partner area: open Integration, then API credentials, and choose Create credentials. For real eSIMs use the live partner area (partner-area.firsty.app) and choose Live below; the test partner area (partner-area.test.firsty.app) gives Test credentials. Each pair works in its own environment only.',
-    dashboardLink: 'https://partner-area.firsty.app/api-credentials',
-    fields: [
-      {
-        envVar: 'FIRSTY_CLIENT_ID', label: 'Client ID', type: 'text',
-        description: 'Shown next to the secret when the credentials are created. Not the six-digit company reference.',
-        pattern: '^[A-Za-z0-9_-]{1,64}$', patternHint: 'this is not a Firsty client ID. Nothing was saved.',
-      },
-      {
-        envVar: 'FIRSTY_CLIENT_SECRET', label: 'Client secret', type: 'secret',
-        description: 'Shown once, when the credentials are created: copy it then. A lost one means creating new credentials.',
-        pattern: '^[^\\s@]{20,}$', patternHint: 'this does not look like a Firsty client secret. Nothing was saved.',
-      },
-      {
-        envVar: 'FIRSTY_MODE', label: 'Environment', type: 'text', example: 'test', optional: true,
-        description: 'Test uses Firsty\'s test network. Live orders real eSIMs, paid from the live balance. It has to match where the credentials were created.',
-        pattern: '^(test|live)$', patternHint: 'choose Test or Live. Nothing was saved.',
-        options: [{ value: 'test', label: 'Test' }, { value: 'live', label: 'Live (real eSIMs)' }],
-      },
-    ],
-  },
-  {
     id: 'github',
     name: 'GitHub (updates & rollbacks)',
     description:
