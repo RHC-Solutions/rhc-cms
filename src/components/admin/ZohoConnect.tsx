@@ -97,6 +97,15 @@ export default function ZohoConnect({
             {status.configured ? 'Not connected yet.' : 'Save the client ID and client secret, then connect.'}
           </p>
         )}
+        {status.connected && status.configured && (
+          <a
+            href="/api/admin/integrations/zoho-login/start"
+            title="Sign in to Zoho again, for example to grant new permissions"
+            className="btn-secondary px-3 py-1.5 shrink-0 inline-flex"
+          >
+            Reconnect
+          </a>
+        )}
         {status.connected ? (
           <button type="button" onClick={disconnect} disabled={busy} className="btn-secondary px-3 py-1.5 shrink-0">
             {busy ? 'Disconnecting…' : 'Disconnect'}
