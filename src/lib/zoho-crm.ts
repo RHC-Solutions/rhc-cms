@@ -22,8 +22,20 @@ export const ZOHO_DATA_CENTERS = [
   { value: 'com.cn', label: 'China (zoho.com.cn)' },
 ] as const;
 
-/** Read and write leads, add notes, read the organization (for the test). */
-export const ZOHO_SCOPES = 'ZohoCRM.modules.leads.ALL,ZohoCRM.modules.notes.CREATE,ZohoCRM.org.READ';
+/**
+ * Read and write leads, add notes, read the organization (for the test), send
+ * an email to a lead, read its delivery status and the allowed from addresses.
+ * A connection made before a scope was added keeps working without it; press
+ * Connect with Zoho again to grant the new ones.
+ */
+export const ZOHO_SCOPES = [
+  'ZohoCRM.modules.leads.ALL',
+  'ZohoCRM.modules.notes.CREATE',
+  'ZohoCRM.org.READ',
+  'ZohoCRM.send_mail.leads.CREATE',
+  'ZohoCRM.modules.emails.READ',
+  'ZohoCRM.settings.emails.READ',
+].join(',');
 
 const TIMEOUT_MS = 10_000;
 
