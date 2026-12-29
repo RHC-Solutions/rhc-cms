@@ -9,10 +9,12 @@ export function toPgPlaceholders(sql: string): string {
 }
 
 // Postgres driver — pg Pool from DATABASE_URL. Connects lazily on first query.
+// TLS comes from pg itself: sslmode=require (in the URL or PGSSLMODE) checks the
+// server's certificate. For a self-signed one, add sslrootcert=/path/ca.pem to the
+// URL, or sslmode=no-verify to skip the check. Don't pass an `ssl` option here.
 export function createPostgresDriver(): Driver {
   const connectionString = process.env.DATABASE_URL;
-  const needsSsl = /sslmode=require/i.test(connectionString || '') || /^require$/i.test(process.env.PGSSLMODE || '');
-  const pool = new Pool({ connectionString, ssl: needsSsl ? { rejectUnauthorized: false } : undefined });
+  const pool = new Pool({ connectionString });
   return {
     dialect: 'postgres',
     async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {

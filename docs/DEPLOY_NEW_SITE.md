@@ -78,7 +78,7 @@ Either let the wizard create the A records (Cloudflare), or manually point `@` (
 
 ## Database (SQLite default, Postgres optional)
 - **SQLite** (`cms-data/cms.db`) is the zero-config default — nothing to set.
-- **Postgres:** set `DATABASE_URL=postgres://user:pass@host:5432/db` (append `?sslmode=require` for managed PG) — the panel auto-selects it. `DB_DRIVER=postgres|sqlite` forces a backend. Schema + seed are created on first run. The CMS API is identical on both.
+- **Postgres:** set `DATABASE_URL=postgres://user:pass@host:5432/db` (append `?sslmode=require` for managed PG; the server's certificate is checked, so for a self-signed one add `&sslrootcert=/path/ca.pem`, or use `?sslmode=no-verify` to skip the check) — the panel auto-selects it. `DB_DRIVER=postgres|sqlite` forces a backend. Schema + seed are created on first run. The CMS API is identical on both.
 - **Backups:** the file-based backup/restore (and the daily-audit WAL checkpoint) are SQLite-only and **skip automatically** under Postgres. For PG, back up with `pg_dump` (a panel-native pg_dump flow is a planned follow-up). JSON-file backups (`cms-data/*.json`) still run on both.
 
 ## Notes / current limits
