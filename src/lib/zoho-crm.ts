@@ -41,6 +41,26 @@ export function zohoApiUrl(dc = dataCenter()): string {
   return dc === 'ca' ? 'https://www.zohoapis.ca' : `https://www.zohoapis.${dc}`;
 }
 
+/** The data center an accounts server belongs to (accounts.zoho.eu → 'eu'), or null. */
+export function dataCenterOfAccountsServer(url: string): string | null {
+  if (!isZohoAccountsServer(url)) return null;
+  const host = new URL(url).hostname;
+  const dc = host === 'accounts.zohocloud.ca' ? 'ca' : host.replace(/^accounts\.zoho\./, '');
+  return ZOHO_DATA_CENTERS.some((d) => d.value === dc) ? dc : null;
+}
+
+/** Zoho names the API host of the account in every token answer; accept only Zoho's own. */
+function zohoApiDomain(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const u = new URL(value);
+    const known = ZOHO_DATA_CENTERS.some((d) => u.hostname === new URL(zohoApiUrl(d.value)).hostname);
+    return u.protocol === 'https:' && !u.port && known ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Only Zoho's own accounts servers may receive the client secret. */
 export function isZohoAccountsServer(url: string): boolean {
   try {
@@ -67,7 +87,13 @@ export function getZohoStatus(): ZohoStatus {
   };
 }
 
-let cached: { token: string; refreshToken: string; expires: number } | null = null;
+/**
+ * A token works only in its own data center: calling zohoapis.com with a
+ * zoho.eu account's token answers INVALID_TOKEN ("invalid oauth token"). So the
+ * API host is the one Zoho named with the token, and sign-in saves the data
+ * center the account came back from.
+ */
+let cached: { token: string; refreshToken: string; expires: number; apiUrl: string } | null = null;
 
 async function tokenRequest(server: string, params: Record<string, string>) {
   const res = await fetch(`${server}/oauth/v2/token`, {
@@ -81,7 +107,7 @@ async function tokenRequest(server: string, params: Record<string, string>) {
   if (!res.ok || data?.error || !data?.access_token) {
     throw new Error(`Zoho sign-in failed: ${data?.error || `HTTP ${res.status}`}`);
   }
-  return data as { access_token: string; refresh_token?: string; expires_in?: number };
+  return data as { access_token: string; refresh_token?: string; expires_in?: number; api_domain?: string };
 }
 
 /** Swap the code from the Connect callback for tokens and keep the refresh token. */
@@ -100,8 +126,15 @@ export async function finishZohoSignIn(code: string, redirectUri: string, accoun
   if (!data.refresh_token) {
     throw new Error('Zoho returned no refresh token. Remove this app\'s access in your Zoho account and connect again.');
   }
-  setSecrets({ ZOHO_REFRESH_TOKEN: data.refresh_token });
-  cached = { token: data.access_token, refreshToken: data.refresh_token, expires: Date.now() + ((data.expires_in ?? 3600) - 120) * 1000 };
+  // The account's own data center, so refreshes and API calls go there too.
+  const dc = dataCenterOfAccountsServer(server);
+  setSecrets(dc ? { ZOHO_REFRESH_TOKEN: data.refresh_token, ZOHO_DATA_CENTER: dc } : { ZOHO_REFRESH_TOKEN: data.refresh_token });
+  cached = {
+    token: data.access_token,
+    refreshToken: data.refresh_token,
+    expires: Date.now() + ((data.expires_in ?? 3600) - 120) * 1000,
+    apiUrl: zohoApiDomain(data.api_domain) || zohoApiUrl(dc || undefined),
+  };
 }
 
 /** Forget the connection here, and ask Zoho to revoke it (best effort). */
@@ -120,27 +153,37 @@ export async function disconnectZoho(): Promise<void> {
   }
 }
 
-/** A valid access token, refreshed when needed. Throws when not connected. */
-export async function getZohoAccessToken(): Promise<string> {
+/** A valid access token and the API host it works on, refreshed when needed. Throws when not connected. */
+async function zohoSession(): Promise<{ token: string; apiUrl: string }> {
   const refreshToken = getSecret('ZOHO_REFRESH_TOKEN');
   const clientId = getSecret('ZOHO_CLIENT_ID');
   const clientSecret = getSecret('ZOHO_CLIENT_SECRET');
   if (!refreshToken || !clientId || !clientSecret) throw new Error('Zoho CRM is not connected.');
-  if (cached && cached.refreshToken === refreshToken && cached.expires > Date.now()) return cached.token;
+  if (cached && cached.refreshToken === refreshToken && cached.expires > Date.now()) return cached;
   const data = await tokenRequest(zohoAccountsUrl(), {
     grant_type: 'refresh_token',
     client_id: clientId,
     client_secret: clientSecret,
     refresh_token: refreshToken,
   });
-  cached = { token: data.access_token, refreshToken, expires: Date.now() + ((data.expires_in ?? 3600) - 120) * 1000 };
-  return data.access_token;
+  cached = {
+    token: data.access_token,
+    refreshToken,
+    expires: Date.now() + ((data.expires_in ?? 3600) - 120) * 1000,
+    apiUrl: zohoApiDomain(data.api_domain) || zohoApiUrl(),
+  };
+  return cached;
+}
+
+/** A valid access token, refreshed when needed. Throws when not connected. */
+export async function getZohoAccessToken(): Promise<string> {
+  return (await zohoSession()).token;
 }
 
 /** Call the Zoho CRM REST API (v8). `path` starts with a slash, e.g. '/Leads/upsert'. */
 export async function zohoCrm(method: string, path: string, body?: unknown): Promise<Response> {
-  const token = await getZohoAccessToken();
-  return fetch(`${zohoApiUrl()}/crm/v8${path}`, {
+  const { token, apiUrl } = await zohoSession();
+  return fetch(`${apiUrl}/crm/v8${path}`, {
     method,
     headers: {
       Authorization: `Zoho-oauthtoken ${token}`,
