@@ -327,21 +327,21 @@ export default function FooterManagement() {
                         className="flex-1 bg-dark border border-dark-border rounded px-4 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
                       />
                     </div>
-                    {/* Telegram — stored as a handle; rendered as https://t.me/<handle> */}
+                    {/* Telegram — one or more handles (comma-separated); each rendered as https://t.me/<handle> */}
                     <div className="flex items-center gap-3">
                       <FaTelegram className="text-cyber-cyan text-xl shrink-0" title="Telegram" />
                       <input
                         type="text"
                         value={section.telegram || ''}
                         onChange={(e) => updateSection(sIndex, { ...section, telegram: e.target.value })}
-                        placeholder="username (without @)"
+                        placeholder="username, or several separated by commas"
                         aria-label="Telegram username"
                         className="flex-1 bg-dark border border-dark-border rounded px-4 py-2 text-text-primary focus:outline-none focus:border-cyber-cyan"
                       />
                     </div>
                     {section.telegram && (
                       <p className="text-xs text-text-muted pl-8">
-                        Links to https://t.me/{section.telegram.replace(/^[@+]/, '')}
+                        Links to {section.telegram.split(/[\s,]+/).map((h) => h.replace(/^[@+]/, '')).filter(Boolean).map((h) => `https://t.me/${h}`).join(', ')}
                       </p>
                     )}
                   </div>
