@@ -522,6 +522,39 @@ async function testApollo(): Promise<TestResult> {
   }
 }
 
+/** Reads the account's credit balance, which uses no credits. */
+async function testNeverBounce(): Promise<TestResult> {
+  const key = getSecret('NEVERBOUNCE_API_KEY');
+  if (!key) {
+    return { ok: false, summary: 'No API key saved yet', checks: [fail('API key', 'In NeverBounce open Apps, add a Custom Integration App, paste its API key above and save')] };
+  }
+  try {
+    // The key goes in the body, not the URL. Errors come back as HTTP 200 with a
+    // status, and their message repeats the key, so it is never shown.
+    const res = await fetch('https://api.neverbounce.com/v4.2/account/info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ key }),
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (data?.status !== 'success') {
+      const why = data?.status === 'auth_failure' ? 'This API key is not valid' : `NeverBounce answered ${data?.status || `HTTP ${res.status}`}`;
+      return { ok: false, summary: 'NeverBounce did not accept the request', checks: [fail('API key', why)] };
+    }
+    const c = data.credits_info || {};
+    const left = Number(c.paid_credits_remaining || 0) + Number(c.free_credits_remaining || 0);
+    const checks: Check[] = [
+      ok('API key', 'Accepted by NeverBounce'),
+      left > 0 ? ok('Credits', `${left.toLocaleString('en-US')} left`) : fail('Credits', 'None left. The free list estimate still works; checking addresses needs credits'),
+    ];
+    const allOk = checks.every((x) => x.ok);
+    return { ok: allOk, summary: allOk ? 'Connected to NeverBounce' : 'Connected, but see below', checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'NeverBounce test failed', checks: [fail('Network', e?.message || 'Failed')] };
+  }
+}
+
 async function testBuffer(): Promise<TestResult> {
   const token = getSecret('BUFFER_ACCESS_TOKEN');
   const aiKeys = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'QWEN_API_KEY', 'GEMINI_API_KEY'].filter((k) => getSecret(k));
@@ -795,6 +828,7 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   hubspot: testHubSpot,
   'zoho-crm': testZoho,
   apollo: testApollo,
+  neverbounce: testNeverBounce,
   'buffer-social': testBuffer,
   github: testGitHub,
   stripe: testStripe,

@@ -172,6 +172,16 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
+    id: 'neverbounce',
+    name: 'NeverBounce (email check)',
+    description:
+      'Checks whether contact emails can receive mail before a campaign. In NeverBounce open Apps, add a Custom Integration App, copy its API key and paste it here. Each checked address uses 1 credit. Saving the key, testing it and the free list estimate use none.',
+    dashboardLink: 'https://app.neverbounce.com/apps',
+    fields: [
+      { envVar: 'NEVERBOUNCE_API_KEY', label: 'API key', type: 'secret', example: 'private_…', description: 'Used only on the server.' },
+    ],
+  },
+  {
     id: 'zoho-crm',
     name: 'Zoho CRM',
     description:
