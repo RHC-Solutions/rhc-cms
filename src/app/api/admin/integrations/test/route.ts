@@ -461,7 +461,7 @@ async function testBrevo(): Promise<TestResult> {
 async function testHubSpot(): Promise<TestResult> {
   const token = getSecret('HUBSPOT_ACCESS_TOKEN');
   if (!token) {
-    return { ok: false, summary: 'Not configured', checks: [fail('Token', 'HUBSPOT_ACCESS_TOKEN not set')] };
+    return { ok: false, summary: 'No Service Key saved yet', checks: [fail('Service Key', 'Create one in HubSpot → Settings → Integrations → Service Keys (scopes crm.objects.contacts.read + write), paste it above and save')] };
   }
   try {
     const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts?limit=1', {
