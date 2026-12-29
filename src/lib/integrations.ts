@@ -162,6 +162,16 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
+    id: 'apollo',
+    name: 'Apollo (contact data + email check)',
+    description:
+      'Checks whether contact emails are real before a campaign. In Apollo open Settings → Integrations → API Keys, create a key and give it access to api/v1/enrich/create, api/v1/webhook_result/show and api/v1/usage_stats/credit_usage_stats (or set it as a master key), then paste it here. Checking emails needs an Apollo plan with unified credits and costs up to 1 credit per address. Saving the key or testing it uses no credits.',
+    dashboardLink: 'https://app.apollo.io/#/settings/integrations/api',
+    fields: [
+      { envVar: 'APOLLO_API_KEY', label: 'API key', type: 'secret', description: 'Apollo shows the key once, when you create it. Used only on the server.' },
+    ],
+  },
+  {
     id: 'zoho-crm',
     name: 'Zoho CRM',
     description:

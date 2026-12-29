@@ -486,6 +486,42 @@ async function testHubSpot(): Promise<TestResult> {
   }
 }
 
+/** Uses only Apollo's free endpoints: key check and credit balance. */
+async function testApollo(): Promise<TestResult> {
+  const key = getSecret('APOLLO_API_KEY');
+  if (!key) {
+    return { ok: false, summary: 'No API key saved yet', checks: [fail('API key', 'Create one in Apollo → Settings → Integrations → API Keys, paste it above and save')] };
+  }
+  const call = async (method: string, path: string) => {
+    const res = await fetch(`https://api.apollo.io/api/v1/${path}`, {
+      method,
+      headers: { 'X-Api-Key': key, Accept: 'application/json', 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    return { res, data: await res.json().catch(() => ({})) as any };
+  };
+  try {
+    const health = await call('GET', 'auth/health');
+    if (!health.res.ok || health.data?.is_logged_in === false) {
+      return { ok: false, summary: 'Apollo rejected the key', checks: [fail('API key', health.data?.error_details?.message || (health.res.ok ? 'This API key is not valid' : `HTTP ${health.res.status}`))] };
+    }
+    const checks: Check[] = [ok('API key', 'Accepted by Apollo')];
+    const credits = await call('POST', 'usage_stats/credit_usage_stats');
+    const lead = credits.data?.credit_usage_stats?.lead_credit;
+    if (credits.res.ok && lead) {
+      checks.push(lead.left_over > 0
+        ? ok('Credits', `${lead.left_over} of ${lead.limit} left in this billing cycle`)
+        : fail('Credits', `None left (${lead.consumed} of ${lead.limit} used)`));
+    } else {
+      checks.push(fail('Credits', credits.res.status === 403 ? 'The key cannot read the credit balance: give it api/v1/usage_stats/credit_usage_stats' : `HTTP ${credits.res.status}`));
+    }
+    const allOk = checks.every((c) => c.ok);
+    return { ok: allOk, summary: allOk ? 'Connected to Apollo' : 'Connected, but see below', checks };
+  } catch (e: any) {
+    return { ok: false, summary: 'Apollo test failed', checks: [fail('Network', e?.message || 'Failed')] };
+  }
+}
+
 async function testBuffer(): Promise<TestResult> {
   const token = getSecret('BUFFER_ACCESS_TOKEN');
   const aiKeys = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'QWEN_API_KEY', 'GEMINI_API_KEY'].filter((k) => getSecret(k));
@@ -758,6 +794,7 @@ const HANDLERS: Record<string, () => Promise<TestResult>> = {
   brevo: testBrevo,
   hubspot: testHubSpot,
   'zoho-crm': testZoho,
+  apollo: testApollo,
   'buffer-social': testBuffer,
   github: testGitHub,
   stripe: testStripe,
